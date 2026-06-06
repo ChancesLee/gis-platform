@@ -7,6 +7,8 @@ import com.leebylee.gisplatform.mapper.SpatialFeatureMapper;
 import com.leebylee.gisplatform.model.Dataset3dVo;
 import com.leebylee.gisplatform.model.LayerVo;
 import com.leebylee.gisplatform.model.SpatialFeatureInsert;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Repository;
 
 import java.io.BufferedReader;
@@ -24,6 +26,7 @@ import java.util.UUID;
 @Repository
 public class PostgisSpatialRepository {
 
+    private static final Logger log = LoggerFactory.getLogger(PostgisSpatialRepository.class);
     private static final int FEATURE_BATCH_SIZE = 500;
 
     private final MetadataMapper metadataMapper;
@@ -56,6 +59,7 @@ public class PostgisSpatialRepository {
      */
     public void createTask(String id, String category, String fileName, String filePath, String fileMd5) {
         metadataMapper.insertTask(id, category, fileName, filePath, fileMd5);
+        log.info("导入任务已创建: id={}, category={}, fileName={}, filePath={}", id, category, fileName, filePath);
     }
 
     /**
@@ -78,6 +82,7 @@ public class PostgisSpatialRepository {
      */
     public void updateTask(String id, String status, String message) {
         metadataMapper.updateTask(id, status, message, LocalDateTime.now());
+        log.info("导入任务状态已更新: id={}, status={}, message={}", id, status, message);
     }
 
     /**
@@ -89,6 +94,7 @@ public class PostgisSpatialRepository {
      */
     public void createLayer(String id, String taskId, String layerName) {
         metadataMapper.insertLayer(id, taskId, layerName);
+        log.info("图层元数据已创建: layerId={}, taskId={}, layerName={}", id, taskId, layerName);
     }
 
     /**
@@ -99,6 +105,7 @@ public class PostgisSpatialRepository {
     public void cleanupVectorTaskData(String taskId) {
         List<String> layerIds = metadataMapper.selectLayerIdsByTaskId(taskId);
         if (!layerIds.isEmpty()) {
+            log.warn("清理二维任务已写入数据: taskId={}, layerCount={}", taskId, layerIds.size());
             spatialFeatureMapper.deleteFeaturesByLayerIds(layerIds);
             metadataMapper.deleteLayersByTaskId(taskId);
         }
@@ -114,6 +121,7 @@ public class PostgisSpatialRepository {
     public int importGeoJsonSeq(String layerId, Path geoJsonSeqPath) {
         int count = 0;
         List<SpatialFeatureInsert> batch = new ArrayList<>(FEATURE_BATCH_SIZE);
+        log.info("开始导入GeoJSONSeq: layerId={}, path={}", layerId, geoJsonSeqPath);
         try (BufferedReader reader = Files.newBufferedReader(geoJsonSeqPath)) {
             String line;
             while ((line = reader.readLine()) != null) {
@@ -129,6 +137,7 @@ public class PostgisSpatialRepository {
                 count++;
                 if (batch.size() >= FEATURE_BATCH_SIZE) {
                     spatialFeatureMapper.insertFeatures(batch);
+                    log.debug("GeoJSONSeq批量入库完成: layerId={}, currentCount={}", layerId, count);
                     batch.clear();
                 }
             }
@@ -136,9 +145,11 @@ public class PostgisSpatialRepository {
                 spatialFeatureMapper.insertFeatures(batch);
             }
         } catch (IOException e) {
+            log.error("读取GeoJSONSeq失败: layerId={}, path={}", layerId, geoJsonSeqPath, e);
             throw new IllegalStateException("读取GeoJSONSeq失败: " + geoJsonSeqPath, e);
         }
         metadataMapper.updateLayerFeatureCount(layerId, count);
+        log.info("GeoJSONSeq导入完成: layerId={}, featureCount={}", layerId, count);
         return count;
     }
 
@@ -192,6 +203,8 @@ public class PostgisSpatialRepository {
     public void createDataset3d(String id, String name, String dataType, String rawPath, String rawMd5, String tilesetPath,
                                 String tilesetUrl, String status) {
         metadataMapper.insertDataset3d(id, name, dataType, rawPath, rawMd5, tilesetPath, tilesetUrl, status);
+        log.info("三维数据集元数据已创建: id={}, name={}, dataType={}, status={}, tilesetPath={}",
+                id, name, dataType, status, tilesetPath);
     }
 
     /**

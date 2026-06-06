@@ -2,6 +2,8 @@ package com.leebylee.gisplatform.service;
 
 import com.leebylee.gisplatform.config.GisProperties;
 import com.leebylee.gisplatform.model.Dataset3dVo;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -22,6 +24,7 @@ import java.util.zip.ZipInputStream;
 @Service
 public class Dataset3dService {
 
+    private static final Logger log = LoggerFactory.getLogger(Dataset3dService.class);
     private static final int MAX_BATCH_FILES = 10;
     private static final long MAX_BATCH_BYTES = 16L * 1024 * 1024 * 1024;
 
@@ -63,12 +66,15 @@ public class Dataset3dService {
         Path sourcePath = rawDir.resolve("source.zip");
         String rawObjectKey = "raw/3dtiles/" + datasetId + "/source.zip";
         try {
+            log.info("开始3D Tiles上传发布: datasetId={}, fileName={}, size={}", datasetId, name, file.getSize());
             Files.createDirectories(rawDir);
             Files.createDirectories(outputDir);
             file.transferTo(sourcePath);
             String rawMd5 = FileMd5Utils.md5(sourcePath);
             String duplicateDatasetId = postgisSpatialRepository.findPublishedDatasetIdByMd5(rawMd5);
             if (duplicateDatasetId != null) {
+                log.warn("3D Tiles重复发布拦截: datasetId={}, duplicateDatasetId={}, md5={}",
+                        datasetId, duplicateDatasetId, rawMd5);
                 return new Dataset3dVo("", name, "3DTILES", "", "FAILED: 不可重复导入");
             }
             objectStorageService.uploadFile(rawObjectKey, sourcePath);
@@ -84,8 +90,10 @@ public class Dataset3dService {
             String tilesetObjectKey = "3dtiles/" + datasetId + "/" + relativeTileset;
             String url = objectStorageService.proxyUrl(tilesetObjectKey);
             postgisSpatialRepository.createDataset3d(datasetId, name, "3DTILES", rawObjectKey, rawMd5, tilesetObjectKey, url, "PUBLISHED");
+            log.info("3D Tiles发布完成: datasetId={}, tilesetObjectKey={}", datasetId, tilesetObjectKey);
             return new Dataset3dVo(datasetId, name, "3DTILES", url, "PUBLISHED");
         } catch (IOException | RuntimeException e) {
+            log.error("3D Tiles发布失败: datasetId={}, fileName={}", datasetId, name, e);
             throw new IllegalStateException("发布3D Tiles失败: " + e.getMessage(), e);
         }
     }
@@ -99,6 +107,7 @@ public class Dataset3dService {
     public Dataset3dVo importAuto(MultipartFile file) {
         validateSingleFile(file);
         ZipType zipType = detectZipType(file);
+        log.info("三维ZIP类型识别完成: fileName={}, zipType={}", file.getOriginalFilename(), zipType);
         if (zipType == ZipType.TILES3D) {
             return import3dTiles(file);
         }
@@ -117,6 +126,8 @@ public class Dataset3dService {
      */
     public Dataset3dVo importUploadedFile(Path inputPath, String originalFilename) {
         ZipType zipType = detectZipType(inputPath, originalFilename);
+        log.info("三维断点续传文件类型识别完成: fileName={}, inputPath={}, zipType={}",
+                originalFilename, inputPath, zipType);
         if (zipType == ZipType.TILES3D) {
             return import3dTilesPath(inputPath, originalFilename);
         }
@@ -134,11 +145,14 @@ public class Dataset3dService {
      */
     public List<Dataset3dVo> importBatch(List<MultipartFile> files) {
         validateBatchFiles(files);
+        log.info("开始三维批量导入: fileCount={}, totalSize={}", files.size(),
+                files.stream().mapToLong(MultipartFile::getSize).sum());
         List<Dataset3dVo> datasets = new ArrayList<>();
         for (MultipartFile file : files) {
             try {
                 datasets.add(importAuto(file));
             } catch (RuntimeException e) {
+                log.error("三维批量单文件导入失败: fileName={}", file.getOriginalFilename(), e);
                 datasets.add(failedDataset(file, e));
             }
         }
@@ -158,11 +172,14 @@ public class Dataset3dService {
         Path rawDir = gisProperties.workRoot().resolve("raw/osgb").resolve(datasetId);
         Path sourcePath = rawDir.resolve("source.zip");
         try {
+            log.info("开始OSGB ZIP上传转换: datasetId={}, fileName={}, size={}", datasetId, name, file.getSize());
             Files.createDirectories(rawDir);
             file.transferTo(sourcePath);
             String rawMd5 = FileMd5Utils.md5(sourcePath);
             String duplicateDatasetId = postgisSpatialRepository.findPublishedDatasetIdByMd5(rawMd5);
             if (duplicateDatasetId != null) {
+                log.warn("OSGB ZIP重复发布拦截: datasetId={}, duplicateDatasetId={}, md5={}",
+                        datasetId, duplicateDatasetId, rawMd5);
                 return new Dataset3dVo("", name, "OSGB", "", "FAILED: 不可重复导入");
             }
             objectStorageService.uploadFile("raw/osgb/" + datasetId + "/source.zip", sourcePath);
@@ -170,8 +187,10 @@ public class Dataset3dService {
                 unzip(inputStream, rawDir);
             }
             Path osgbRoot = findOsgbRoot(rawDir);
+            log.info("OSGB ZIP解压完成: datasetId={}, osgbRoot={}", datasetId, osgbRoot);
             return convertAndPublishOsgb(datasetId, name, osgbRoot, rawMd5);
         } catch (IOException | RuntimeException e) {
+            log.error("OSGB ZIP转换发布失败: datasetId={}, fileName={}", datasetId, name, e);
             return failedDataset(datasetId, name, rawDir, e);
         }
     }
@@ -184,12 +203,15 @@ public class Dataset3dService {
         Path sourcePath = rawDir.resolve("source.zip");
         String rawObjectKey = "raw/3dtiles/" + datasetId + "/source.zip";
         try {
+            log.info("开始3D Tiles路径发布: datasetId={}, fileName={}, inputPath={}", datasetId, name, inputPath);
             Files.createDirectories(rawDir);
             Files.createDirectories(outputDir);
             Files.copy(inputPath, sourcePath, StandardCopyOption.REPLACE_EXISTING);
             String rawMd5 = FileMd5Utils.md5(sourcePath);
             String duplicateDatasetId = postgisSpatialRepository.findPublishedDatasetIdByMd5(rawMd5);
             if (duplicateDatasetId != null) {
+                log.warn("3D Tiles路径重复发布拦截: datasetId={}, duplicateDatasetId={}, md5={}",
+                        datasetId, duplicateDatasetId, rawMd5);
                 return new Dataset3dVo("", name, "3DTILES", "", "FAILED: 不可重复导入");
             }
             objectStorageService.uploadFile(rawObjectKey, sourcePath);
@@ -205,8 +227,10 @@ public class Dataset3dService {
             String tilesetObjectKey = "3dtiles/" + datasetId + "/" + relativeTileset;
             String url = objectStorageService.proxyUrl(tilesetObjectKey);
             postgisSpatialRepository.createDataset3d(datasetId, name, "3DTILES", rawObjectKey, rawMd5, tilesetObjectKey, url, "PUBLISHED");
+            log.info("3D Tiles路径发布完成: datasetId={}, tilesetObjectKey={}", datasetId, tilesetObjectKey);
             return new Dataset3dVo(datasetId, name, "3DTILES", url, "PUBLISHED");
         } catch (IOException | RuntimeException e) {
+            log.error("3D Tiles路径发布失败: datasetId={}, fileName={}, inputPath={}", datasetId, name, inputPath, e);
             throw new IllegalStateException("发布3D Tiles失败: " + e.getMessage(), e);
         }
     }
@@ -217,11 +241,14 @@ public class Dataset3dService {
         Path rawDir = gisProperties.workRoot().resolve("raw/osgb").resolve(datasetId);
         Path sourcePath = rawDir.resolve("source.zip");
         try {
+            log.info("开始OSGB ZIP路径转换: datasetId={}, fileName={}, inputPath={}", datasetId, name, inputPath);
             Files.createDirectories(rawDir);
             Files.copy(inputPath, sourcePath, StandardCopyOption.REPLACE_EXISTING);
             String rawMd5 = FileMd5Utils.md5(sourcePath);
             String duplicateDatasetId = postgisSpatialRepository.findPublishedDatasetIdByMd5(rawMd5);
             if (duplicateDatasetId != null) {
+                log.warn("OSGB ZIP路径重复发布拦截: datasetId={}, duplicateDatasetId={}, md5={}",
+                        datasetId, duplicateDatasetId, rawMd5);
                 return new Dataset3dVo("", name, "OSGB", "", "FAILED: 不可重复导入");
             }
             objectStorageService.uploadFile("raw/osgb/" + datasetId + "/source.zip", sourcePath);
@@ -229,8 +256,10 @@ public class Dataset3dService {
                 unzip(inputStream, rawDir);
             }
             Path osgbRoot = findOsgbRoot(rawDir);
+            log.info("OSGB ZIP路径解压完成: datasetId={}, osgbRoot={}", datasetId, osgbRoot);
             return convertAndPublishOsgb(datasetId, name, osgbRoot, rawMd5);
         } catch (IOException | RuntimeException e) {
+            log.error("OSGB ZIP路径转换发布失败: datasetId={}, fileName={}, inputPath={}", datasetId, name, inputPath, e);
             return failedDataset(datasetId, name, rawDir, e);
         }
     }
@@ -246,6 +275,7 @@ public class Dataset3dService {
         String name = sourceDir.getFileName() == null ? datasetId : sourceDir.getFileName().toString();
         Path rawDir = gisProperties.workRoot().resolve("raw/osgb").resolve(datasetId);
         try {
+            log.info("开始OSGB本机目录转换: datasetId={}, sourceDir={}", datasetId, sourceDir);
             if (!Files.isDirectory(sourceDir)) {
                 throw new IllegalStateException("OSGB目录不存在: " + sourceDir);
             }
@@ -255,8 +285,10 @@ public class Dataset3dService {
             }
             copyDirectory(osgbRoot, rawDir);
             objectStorageService.uploadDirectory("raw/osgb/" + datasetId, rawDir);
+            log.info("OSGB本机目录复制完成: datasetId={}, osgbRoot={}, rawDir={}", datasetId, osgbRoot, rawDir);
             return convertAndPublishOsgb(datasetId, name, rawDir, null);
         } catch (IOException | RuntimeException e) {
+            log.error("OSGB本机目录转换发布失败: datasetId={}, sourceDir={}", datasetId, sourceDir, e);
             return failedDataset(datasetId, name, rawDir, e);
         }
     }
@@ -299,6 +331,7 @@ public class Dataset3dService {
     private Dataset3dVo convertAndPublishOsgb(String datasetId, String name, Path rawDir, String rawMd5) throws IOException {
         Path outputDir = gisProperties.workRoot().resolve("public/3dtiles").resolve(datasetId);
         Files.createDirectories(outputDir);
+        log.info("开始OSGB容器转换: datasetId={}, rawDir={}, outputDir={}", datasetId, rawDir, outputDir);
         osgbCommandService.convertTo3dTiles(rawDir, outputDir);
         Path tileset = findTileset(outputDir);
         if (tileset == null) {
@@ -309,11 +342,13 @@ public class Dataset3dService {
         String tilesetObjectKey = "3dtiles/" + datasetId + "/" + relativeTileset;
         String url = objectStorageService.proxyUrl(tilesetObjectKey);
         postgisSpatialRepository.createDataset3d(datasetId, name, "OSGB", "raw/osgb/" + datasetId, rawMd5, tilesetObjectKey, url, "PUBLISHED");
+        log.info("OSGB转换发布完成: datasetId={}, tilesetObjectKey={}", datasetId, tilesetObjectKey);
         return new Dataset3dVo(datasetId, name, "OSGB", url, "PUBLISHED");
     }
 
     private Dataset3dVo failedDataset(String datasetId, String name, Path rawDir, Exception exception) {
         String message = exception.getMessage();
+        log.warn("记录三维失败数据集: datasetId={}, name={}, rawDir={}, message={}", datasetId, name, rawDir, message);
         postgisSpatialRepository.createDataset3d(datasetId, name, "OSGB", "raw/osgb/" + datasetId, null, "raw/osgb/" + datasetId, "", "FAILED");
         return new Dataset3dVo(datasetId, name, "OSGB", "", "FAILED: " + message);
     }

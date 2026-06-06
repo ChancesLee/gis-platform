@@ -1,0 +1,14 @@
+${AnsiColor.BRIGHT_GREEN}
+   ________  ________        ________  ________  _________  ________
+  /  _____/ /  _____/       /  ___   |/  __   / /  ___   / /  ___   /
+ /   \  ___/   \  ___      /  /__/  //  /_/  / /  /__/  / /  /__/  /
+ \    \_\  \    \_\  \    /  ___   //  __   / /  _____/ / /  _____/
+  \______  /\______  /   /__/  /__//__/ /__/ /__/       /__/       
+         \/        \/                                               
+${AnsiColor.BRIGHT_CYAN}
+  GIS DATA OPS
+${AnsiColor.WHITE}
+  Vector import | PostGIS | GDAL worker | 3D Tiles | MinIO
+${AnsiColor.BRIGHT_BLACK}
+  Spring Boot ${spring-boot.version} :: ${spring.application.name}
+${AnsiColor.DEFAULT}

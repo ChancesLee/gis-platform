@@ -3,6 +3,8 @@ package com.leebylee.gisplatform.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.leebylee.gisplatform.config.GisProperties;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -21,6 +23,7 @@ import java.util.regex.Pattern;
 @Service
 public class GdalCommandService {
 
+    private static final Logger log = LoggerFactory.getLogger(GdalCommandService.class);
     private static final Pattern DOCKER_MAX_API_VERSION_PATTERN =
             Pattern.compile("Maximum supported API version is ([0-9.]+)");
 
@@ -46,13 +49,17 @@ public class GdalCommandService {
      */
     public List<String> listLayers(Path mdbPath) {
         PgeoDataSource dataSource = createPgeoDataSource(mdbPath);
+        log.info("开始GDAL识别图层: mdbPath={}, workerOdbcIniPath={}", mdbPath, dataSource.workerOdbcIniPath());
         CommandResult result = run(List.of("docker", "exec", gisProperties.gdalContainerName(),
                 "env", "ODBCINI=" + dataSource.workerOdbcIniPath(),
                 "ogrinfo", "-json", "PGeo:" + dataSource.dsn()));
         if (result.exitCode() != 0) {
+            log.error("GDAL识别图层失败: mdbPath={}, exitCode={}, output={}", mdbPath, result.exitCode(), result.output());
             throw new IllegalStateException(result.output());
         }
-        return parseLayerNames(result.output());
+        List<String> layers = parseLayerNames(result.output());
+        log.info("GDAL识别图层完成: mdbPath={}, layerCount={}", mdbPath, layers.size());
+        return layers;
     }
 
     /**
@@ -66,12 +73,17 @@ public class GdalCommandService {
         PgeoDataSource dataSource = createPgeoDataSource(mdbPath);
         String input = "PGeo:" + dataSource.dsn();
         String output = toWorkerPath(outputPath);
+        log.info("开始GDAL转换图层: mdbPath={}, layerName={}, outputPath={}, workerOutput={}",
+                mdbPath, layerName, outputPath, output);
         CommandResult result = run(List.of("docker", "exec", gisProperties.gdalContainerName(),
                 "env", "ODBCINI=" + dataSource.workerOdbcIniPath(),
                 "ogr2ogr", "-f", "GeoJSONSeq", output, input, layerName, "-t_srs", "EPSG:4326"));
         if (result.exitCode() != 0) {
+            log.error("GDAL转换图层失败: mdbPath={}, layerName={}, exitCode={}, output={}",
+                    mdbPath, layerName, result.exitCode(), result.output());
             throw new IllegalStateException(result.output());
         }
+        log.info("GDAL转换图层完成: mdbPath={}, layerName={}, outputPath={}", mdbPath, layerName, outputPath);
     }
 
     /**
@@ -112,6 +124,7 @@ public class GdalCommandService {
         CommandResult result = run(command, gisProperties.dockerApiVersion());
         String maxApiVersion = parseDockerMaxApiVersion(result.output());
         if (result.exitCode() != 0 && maxApiVersion != null) {
+            log.warn("Docker API版本不兼容，重试命令: maxApiVersion={}, command={}", maxApiVersion, command);
             return run(command, maxApiVersion);
         }
         return result;
@@ -119,6 +132,8 @@ public class GdalCommandService {
 
     private CommandResult run(List<String> command, String dockerApiVersion) {
         try {
+            long start = System.currentTimeMillis();
+            log.debug("执行命令: dockerApiVersion={}, command={}", dockerApiVersion, command);
             ProcessBuilder processBuilder = new ProcessBuilder(command).redirectErrorStream(true);
             if (dockerApiVersion != null && !dockerApiVersion.isBlank()) {
                 processBuilder.environment().put("DOCKER_API_VERSION", dockerApiVersion);
@@ -128,13 +143,18 @@ public class GdalCommandService {
             String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
             if (!finished) {
                 process.destroyForcibly();
+                log.error("命令超时: timeoutSeconds={}, command={}", gisProperties.commandTimeoutSeconds(), command);
                 throw new IllegalStateException("命令超时: " + String.join(" ", command));
             }
+            log.debug("命令执行完成: exitCode={}, costMs={}, command={}",
+                    process.exitValue(), System.currentTimeMillis() - start, command);
             return new CommandResult(process.exitValue(), output);
         } catch (IOException e) {
+            log.error("执行命令失败: command={}", command, e);
             throw new IllegalStateException("执行命令失败: " + String.join(" ", command), e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            log.error("执行命令被中断: command={}", command, e);
             throw new IllegalStateException("执行命令被中断: " + String.join(" ", command), e);
         }
     }

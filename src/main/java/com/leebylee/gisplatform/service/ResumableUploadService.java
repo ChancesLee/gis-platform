@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.leebylee.gisplatform.config.GisProperties;
 import com.leebylee.gisplatform.model.UploadInitRequest;
 import com.leebylee.gisplatform.model.UploadSessionVo;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -26,6 +28,8 @@ import java.util.concurrent.ConcurrentMap;
  */
 @Service
 public class ResumableUploadService {
+
+    private static final Logger log = LoggerFactory.getLogger(ResumableUploadService.class);
 
     /**
      * 二维单次上传最大字节数，2GB。
@@ -103,6 +107,8 @@ public class ResumableUploadService {
         properties.setProperty("totalChunks", String.valueOf(totalChunks(request.totalSize())));
         properties.setProperty("status", STATUS_UPLOADING);
         saveProperties(sessionDir(sessionId), properties);
+        log.info("断点续传会话已初始化: sessionId={}, scope={}, fileName={}, totalSize={}, totalChunks={}",
+                sessionId, request.scope(), request.fileName(), request.totalSize(), totalChunks(request.totalSize()));
         return status(sessionId);
     }
 
@@ -137,8 +143,11 @@ public class ResumableUploadService {
             try (InputStream inputStream = chunk.getInputStream()) {
                 Files.copy(inputStream, chunkDir.resolve(chunkIndex + ".part"), StandardCopyOption.REPLACE_EXISTING);
             }
+            log.debug("断点续传分片已保存: sessionId={}, chunkIndex={}, chunkSize={}",
+                    sessionId, chunkIndex, chunk.getSize());
             return status(sessionId);
         } catch (IOException e) {
+            log.error("保存上传分片失败: sessionId={}, chunkIndex={}", sessionId, chunkIndex, e);
             throw new IllegalStateException("保存上传分片失败: " + chunkIndex, e);
         }
     }
@@ -153,20 +162,27 @@ public class ResumableUploadService {
         SessionLock lock = acquireSessionLock(sessionId);
         synchronized (lock) {
             try {
+                log.info("开始完成断点续传会话: sessionId={}", sessionId);
                 Properties properties = loadProperties(sessionId);
                 if (STATUS_COMPLETED.equals(properties.getProperty("status"))) {
+                    log.info("断点续传会话已完成，直接返回缓存结果: sessionId={}", sessionId);
                     return readResult(properties);
                 }
                 List<Integer> uploadedChunks = uploadedChunks(sessionId);
                 int totalChunks = Integer.parseInt(properties.getProperty("totalChunks"));
                 if (uploadedChunks.size() != totalChunks) {
+                    log.warn("断点续传分片未完成: sessionId={}, uploadedChunks={}, totalChunks={}",
+                            sessionId, uploadedChunks.size(), totalChunks);
                     throw new IllegalStateException("分片未上传完成: " + uploadedChunks.size() + "/" + totalChunks);
                 }
                 Path completedFile = assembleFile(sessionId, properties, uploadedChunks);
+                log.info("断点续传分片合并完成: sessionId={}, completedFile={}", sessionId, completedFile);
                 Object result = process(properties.getProperty("scope"), completedFile, properties.getProperty("fileName"));
                 properties.setProperty("status", STATUS_COMPLETED);
                 properties.setProperty("result", writeResult(result));
                 saveProperties(sessionDir(sessionId), properties);
+                log.info("断点续传业务处理完成: sessionId={}, scope={}, fileName={}",
+                        sessionId, properties.getProperty("scope"), properties.getProperty("fileName"));
                 return result;
             } finally {
                 releaseSessionLock(sessionId, lock);
@@ -204,6 +220,7 @@ public class ResumableUploadService {
     }
 
     private Object process(String scope, Path completedFile, String fileName) {
+        log.info("开始处理断点续传文件: scope={}, fileName={}, completedFile={}", scope, fileName, completedFile);
         if ("vector".equals(scope)) {
             return vectorImportService.importUploadedFile(completedFile, fileName);
         }
@@ -216,6 +233,8 @@ public class ResumableUploadService {
     private Path assembleFile(String sessionId, Properties properties, List<Integer> uploadedChunks) {
         Path completedFile = sessionDir(sessionId).resolve("completed").resolve(safeFileName(properties.getProperty("fileName")));
         try {
+            log.info("开始合并断点续传分片: sessionId={}, chunkCount={}, target={}",
+                    sessionId, uploadedChunks.size(), completedFile);
             Files.createDirectories(completedFile.getParent());
             try (OutputStream outputStream = Files.newOutputStream(completedFile)) {
                 for (Integer chunkIndex : uploadedChunks) {
@@ -224,10 +243,13 @@ public class ResumableUploadService {
             }
             long expectedSize = Long.parseLong(properties.getProperty("totalSize"));
             if (Files.size(completedFile) != expectedSize) {
+                log.error("合并文件大小不一致: sessionId={}, actualSize={}, expectedSize={}",
+                        sessionId, Files.size(completedFile), expectedSize);
                 throw new IllegalStateException("合并文件大小不一致");
             }
             return completedFile;
         } catch (IOException e) {
+            log.error("合并上传分片失败: sessionId={}", sessionId, e);
             throw new IllegalStateException("合并上传分片失败: " + sessionId, e);
         }
     }

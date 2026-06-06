@@ -2,6 +2,8 @@ package com.leebylee.gisplatform.service;
 
 import com.leebylee.gisplatform.config.GisProperties;
 import com.leebylee.gisplatform.model.ImportTaskVo;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -21,6 +23,7 @@ import java.util.zip.ZipInputStream;
 @Service
 public class VectorImportService {
 
+    private static final Logger log = LoggerFactory.getLogger(VectorImportService.class);
     private static final int MAX_BATCH_FILES = 20;
     private static final long MAX_BATCH_BYTES = 4L * 1024 * 1024 * 1024;
 
@@ -56,6 +59,7 @@ public class VectorImportService {
     public ImportTaskVo importMdb(MultipartFile file) {
         String originalFilename = file.getOriginalFilename();
         validateSingleFile(file);
+        log.info("开始二维上传导入: fileName={}, size={}", originalFilename, file.getSize());
         if (isZip(originalFilename)) {
             List<ImportTaskVo> tasks = importMdbZip(file);
             if (tasks.isEmpty()) {
@@ -77,6 +81,7 @@ public class VectorImportService {
             file.transferTo(sourcePath);
             return importMdbPath(sourcePath, originalFilename, taskId);
         } catch (IOException | RuntimeException e) {
+            log.error("二维上传导入失败: taskId={}, fileName={}", taskId, originalFilename, e);
             postgisSpatialRepository.updateTask(taskId, "FAILED", e.getMessage());
             return new ImportTaskVo(taskId, "FAILED", e.getMessage());
         }
@@ -90,6 +95,7 @@ public class VectorImportService {
      * @return 导入任务
      */
     public ImportTaskVo importUploadedFile(Path inputPath, String originalFilename) {
+        log.info("开始二维断点续传导入: fileName={}, inputPath={}", originalFilename, inputPath);
         if (isZip(originalFilename)) {
             List<ImportTaskVo> tasks = importMdbZip(inputPath, originalFilename);
             if (tasks.isEmpty()) {
@@ -114,6 +120,8 @@ public class VectorImportService {
      */
     public List<ImportTaskVo> importBatch(List<MultipartFile> files) {
         validateBatchFiles(files);
+        log.info("开始二维批量导入: fileCount={}, totalSize={}", files.size(),
+                files.stream().mapToLong(MultipartFile::getSize).sum());
         List<ImportTaskVo> tasks = new ArrayList<>();
         for (MultipartFile file : files) {
             String originalFilename = file.getOriginalFilename();
@@ -132,6 +140,7 @@ public class VectorImportService {
         Path sourcePath = taskDir.resolve("source.mdb");
         String sourceObjectKey = "raw/vector/" + taskId + "/source.mdb";
         try {
+            log.info("开始MDB导入任务: taskId={}, fileName={}, inputPath={}", taskId, originalFilename, inputPath);
             Files.createDirectories(taskDir);
             Files.createDirectories(processedDir);
             if (!inputPath.toAbsolutePath().normalize().equals(sourcePath.toAbsolutePath().normalize())) {
@@ -140,6 +149,7 @@ public class VectorImportService {
             String fileMd5 = FileMd5Utils.md5(sourcePath);
             String duplicateTaskId = postgisSpatialRepository.findSuccessfulTaskIdByMd5("VECTOR", fileMd5);
             if (duplicateTaskId != null) {
+                log.warn("MDB重复导入拦截: taskId={}, duplicateTaskId={}, md5={}", taskId, duplicateTaskId, fileMd5);
                 return new ImportTaskVo("", "FAILED", "不可重复导入");
             }
             objectStorageService.uploadFile(sourceObjectKey, sourcePath);
@@ -147,18 +157,24 @@ public class VectorImportService {
             postgisSpatialRepository.updateTask(taskId, "PARSING", "开始识别图层");
 
             List<String> layers = gdalCommandService.listLayers(sourcePath);
+            log.info("MDB图层识别完成: taskId={}, layerCount={}, layers={}", taskId, layers.size(), layers);
             for (String layerName : layers) {
                 String layerId = UUID.randomUUID().toString();
+                log.info("开始导入MDB图层: taskId={}, layerId={}, layerName={}", taskId, layerId, layerName);
                 postgisSpatialRepository.createLayer(layerId, taskId, layerName);
                 String outputName = safeFileName(layerName) + ".geojsonl";
                 Path output = processedDir.resolve(outputName);
                 gdalCommandService.convertLayerToGeoJsonSeq(sourcePath, layerName, output);
                 objectStorageService.uploadFile("processed/vector/" + taskId + "/" + outputName, output);
-                postgisSpatialRepository.importGeoJsonSeq(layerId, output);
+                int featureCount = postgisSpatialRepository.importGeoJsonSeq(layerId, output);
+                log.info("MDB图层导入完成: taskId={}, layerId={}, layerName={}, featureCount={}",
+                        taskId, layerId, layerName, featureCount);
             }
             postgisSpatialRepository.updateTask(taskId, "SUCCESS", "导入成功，图层数: " + layers.size());
+            log.info("MDB导入任务完成: taskId={}, layerCount={}", taskId, layers.size());
             return new ImportTaskVo(taskId, "SUCCESS", "导入成功");
         } catch (IOException | RuntimeException e) {
+            log.error("MDB导入任务失败: taskId={}, fileName={}", taskId, originalFilename, e);
             postgisSpatialRepository.cleanupVectorTaskData(taskId);
             postgisSpatialRepository.updateTask(taskId, "FAILED", e.getMessage());
             return new ImportTaskVo(taskId, "FAILED", e.getMessage());
@@ -167,8 +183,10 @@ public class VectorImportService {
 
     private List<ImportTaskVo> importMdbZip(MultipartFile file) {
         try {
+            log.info("开始二维ZIP导入: fileName={}, size={}", file.getOriginalFilename(), file.getSize());
             return importMdbZip(file.getInputStream(), file.getOriginalFilename());
         } catch (IOException e) {
+            log.error("二维ZIP读取失败: fileName={}", file.getOriginalFilename(), e);
             List<ImportTaskVo> tasks = new ArrayList<>();
             tasks.add(new ImportTaskVo("", "FAILED", e.getMessage()));
             return tasks;
@@ -177,8 +195,10 @@ public class VectorImportService {
 
     private List<ImportTaskVo> importMdbZip(Path filePath, String originalFilename) {
         try {
+            log.info("开始二维ZIP路径导入: fileName={}, filePath={}", originalFilename, filePath);
             return importMdbZip(Files.newInputStream(filePath), originalFilename);
         } catch (IOException e) {
+            log.error("二维ZIP路径读取失败: fileName={}, filePath={}", originalFilename, filePath, e);
             List<ImportTaskVo> tasks = new ArrayList<>();
             tasks.add(new ImportTaskVo("", "FAILED", e.getMessage()));
             return tasks;
@@ -190,6 +210,7 @@ public class VectorImportService {
         Path extractDir = gisProperties.workRoot().resolve("raw/vector-archives").resolve(archiveId);
         List<ImportTaskVo> tasks = new ArrayList<>();
         try {
+            log.info("开始解压二维ZIP: archiveId={}, fileName={}, extractDir={}", archiveId, originalFilename, extractDir);
             Files.createDirectories(extractDir);
             try (ZipInputStream zipInputStream = new ZipInputStream(inputStream)) {
                 ZipEntry entry;
@@ -213,12 +234,15 @@ public class VectorImportService {
                 for (Path mdbFile : mdbFiles) {
                     tasks.add(importMdbPath(mdbFile, mdbFile.getFileName().toString(), UUID.randomUUID().toString()));
                 }
+                log.info("二维ZIP解压扫描完成: archiveId={}, fileName={}, mdbCount={}",
+                        archiveId, originalFilename, mdbFiles.size());
             }
             if (tasks.isEmpty()) {
                 tasks.add(new ImportTaskVo("", "FAILED", "压缩包内未找到.mdb文件: " + originalFilename));
             }
             return tasks;
         } catch (IOException | RuntimeException e) {
+            log.error("二维ZIP导入失败: archiveId={}, fileName={}", archiveId, originalFilename, e);
             tasks.add(new ImportTaskVo("", "FAILED", e.getMessage()));
             return tasks;
         }

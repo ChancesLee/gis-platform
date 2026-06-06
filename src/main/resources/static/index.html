@@ -4,9 +4,9 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>GIS DATA OPS</title>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@10.9.0/ol.css">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.118.2/Build/Cesium/Widgets/widgets.css">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/olcs@2.22.1/css/olcs.min.css">
+    <link rel="stylesheet" href="/vendor/ol/10.9.0/ol.css">
+    <link rel="stylesheet" href="/vendor/cesium/1.118.2/Build/Cesium/Widgets/widgets.css">
+    <link rel="stylesheet" href="/vendor/olcs/2.22.1/css/olcs.css">
     <link rel="stylesheet" href="/app.css">
 </head>
 <body>
@@ -14,7 +14,7 @@
     <section class="hero">
         <div class="hero-copy">
             <p class="eyebrow">GIS DATA OPS</p>
-            <h1>二维矢量与三维瓦片数据运营维护平台</h1>
+            <h2>二维矢量与三维瓦片数据运营维护平台</h2>
             <p class="hero-subtitle">上传、解析、转换、发布结果统一回显。二维自动生成图层，三维自动生成 API 代理 tileset 地址。</p>
             <div class="hero-actions">
                 <button id="techStackToggle" class="ghost-button" type="button" aria-expanded="false" aria-controls="techStackPanel">技术栈</button>
@@ -92,7 +92,7 @@
         <div class="architecture-flow">
             <div class="arch-node client">
                 <b>浏览器前端</b>
-                <span>上传 / 任务回显 / OpenLayers 二维预览 / Cesium 三维预览</span>
+                <span>普通上传 / 断点续传 / 任务回显 / OpenLayers 二维预览 / Cesium 三维预览</span>
             </div>
             <div class="arch-arrow" aria-hidden="true"></div>
             <div class="arch-node api">
@@ -110,7 +110,7 @@
             <div class="arch-lane vector-lane">
                 <div class="lane-title">
                     <strong>二维 MDB 导入链路</strong>
-                    <span>.mdb / .zip</span>
+                    <span>.mdb / .zip / resumable</span>
                 </div>
                 <div class="lane-steps">
                     <div class="lane-step">
@@ -128,7 +128,7 @@
                     <div class="lane-step">
                         <div class="lane-pop">
                             <b>归档原始文件</b>
-                            <span>上传 source.mdb 到 MinIO</span>
+                            <span>上传 source.mdb 到 MinIO raw/vector</span>
                         </div>
                     </div>
                     <div class="lane-step">
@@ -140,7 +140,7 @@
                     <div class="lane-step">
                         <div class="lane-pop">
                             <b>生成中间结果</b>
-                            <span>输出每个图层 GeoJSONSeq</span>
+                            <span>输出 GeoJSONSeq 并上传 processed/vector</span>
                         </div>
                     </div>
                     <div class="lane-step">
@@ -161,13 +161,13 @@
             <div class="arch-lane dataset-lane">
                 <div class="lane-title">
                     <strong>三维数据发布链路</strong>
-                    <span>3D Tiles / OSGB</span>
+                    <span>3D Tiles / OSGB / resumable / local path</span>
                 </div>
                 <div class="lane-steps">
                     <div class="lane-step">
                         <div class="lane-pop">
                             <b>接收数据包</b>
-                            <span>上传 3D Tiles zip 或 OSGB zip</span>
+                            <span>上传 3D Tiles zip、OSGB zip 或传入本机目录</span>
                         </div>
                     </div>
                     <div class="lane-step">
@@ -179,7 +179,7 @@
                     <div class="lane-step">
                         <div class="lane-pop">
                             <b>保存原始数据</b>
-                            <span>MinIO 持久化上传包</span>
+                            <span>MinIO 持久化 zip 或 OSGB 原始目录</span>
                         </div>
                     </div>
                     <div class="lane-step">
@@ -225,7 +225,7 @@
             </div>
             <div class="storage-node">
                 <b>Docker Work Root</b>
-                <span>本机临时转换工作区 /data/work</span>
+                <span>本机临时转换工作区 /work 与 /data/work</span>
             </div>
         </div>
     </section>
@@ -237,7 +237,7 @@
                     <p class="eyebrow">2D VECTOR</p>
                     <h2>二维数据上传</h2>
                     <p>支持 .mdb 和包含多个 .mdb 的 zip。</p>
-                    <p class="upload-limit">单文件最大 2GB；批量最多 20 个文件且总量 4GB。超过请分批上传，支持断点续传。</p>
+                    <p class="upload-limit">单文件最大 2GB；批量最多 20 个文件且总量 4GB。支持断点续传。</p>
                 </div>
                 <span class="format-chip">MDB / ZIP</span>
             </div>
@@ -298,7 +298,7 @@
                     <p class="eyebrow">3D DATASET</p>
                     <h2>三维数据上传</h2>
                     <p>zip 内有 tileset.json 按 3D Tiles 发布；有 .osgb 按 OSGB 转换。</p>
-                    <p class="upload-limit">单文件最大 8GB；批量最多 10 个文件且总量 16GB。超过请分批上传，支持断点续传。</p>
+                    <p class="upload-limit">单文件最大 8GB；批量最多 10 个文件且总量 16GB。支持断点续传。</p>
                 </div>
                 <span class="format-chip">3D Tiles / OSGB</span>
             </div>
@@ -411,11 +411,22 @@
 <div class="page-signature">By BruceLee</div>
 
 <script>
-    window.CESIUM_BASE_URL = "https://cdn.jsdelivr.net/npm/cesium@1.118.2/Build/Cesium/";
+    window.CESIUM_BASE_URL = "/vendor/cesium/1.118.2/Build/Cesium/";
 </script>
-<script src="https://cdn.jsdelivr.net/npm/ol@10.9.0/dist/ol.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/cesium@1.118.2/Build/Cesium/Cesium.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/olcs@2.22.1/lib/olcs.min.js"></script>
+<script type="importmap">
+    {
+        "imports": {
+            "cesium": "/vendor/cesium/1.118.2/cesium-module-stub.js",
+            "earcut": "/vendor/npm/earcut/3.0.2/src/earcut.js",
+            "pbf": "/vendor/npm/pbf/4.0.1/index.js",
+            "quickselect": "/vendor/npm/quickselect/3.0.0/index.js",
+            "rbush": "/vendor/npm/rbush/4.0.1/index.js",
+            "ol/": "/vendor/ol/10.9.0/"
+        }
+    }
+</script>
+<script src="/vendor/ol/10.9.0/dist/ol.js"></script>
+<script src="/vendor/cesium/1.118.2/Build/Cesium/Cesium.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

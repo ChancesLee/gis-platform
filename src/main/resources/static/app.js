@@ -25,6 +25,8 @@ const UPLOAD_LIMITS = {
     }
 };
 
+const OL_CESIUM_MODULE = "/vendor/olcs/2.22.1/lib/olcs.js";
+
 const state = {
     vectorMode: "single",
     datasetMode: "single",
@@ -34,6 +36,7 @@ const state = {
     vectorSource: null,
     vectorLayer: null,
     ol3d: null,
+    olCesiumPromise: null,
     cesiumViewer: null,
     activeLayer: null,
     tileset: null,
@@ -563,7 +566,17 @@ function initPreview() {
             scheduleLayerLoad();
         }
     });
-    const OLCesium = getOlCesiumConstructor();
+    document.getElementById("view2d").addEventListener("click", () => switchPreviewMode(false));
+    document.getElementById("view3d").addEventListener("click", () => switchPreviewMode(true));
+    initOlCesiumPreview();
+}
+
+async function initOlCesiumPreview() {
+    if (!window.Cesium) {
+        setMapLog("CesiumJS 未加载，二维预览可用。");
+        return;
+    }
+    const OLCesium = await getOlCesiumConstructor();
     if (OLCesium && window.Cesium) {
         try {
             state.ol3d = new OLCesium({map: state.map});
@@ -572,13 +585,9 @@ function initPreview() {
         } catch (error) {
             initCesiumFallback(`OL-Cesium 初始化失败，已启用 Cesium：${error.message}`);
         }
-    } else if (!window.Cesium) {
-        setMapLog("CesiumJS 未加载，二维预览可用。");
     } else {
         initCesiumFallback("Cesium 三维预览已启用。");
     }
-    document.getElementById("view2d").addEventListener("click", () => switchPreviewMode(false));
-    document.getElementById("view3d").addEventListener("click", () => switchPreviewMode(true));
 }
 
 function initCesiumFallback(message) {
@@ -605,7 +614,7 @@ function initCesiumFallback(message) {
     setMapLog(message);
 }
 
-function getOlCesiumConstructor() {
+function getLoadedOlCesiumConstructor() {
     if (window.olcs && window.olcs.OLCesium) {
         return window.olcs.OLCesium;
     }
@@ -613,6 +622,34 @@ function getOlCesiumConstructor() {
         return window.OLCesium;
     }
     return null;
+}
+
+async function getOlCesiumConstructor() {
+    const loaded = getLoadedOlCesiumConstructor();
+    if (loaded) {
+        return loaded;
+    }
+    if (!state.olCesiumPromise) {
+        state.olCesiumPromise = import(OL_CESIUM_MODULE)
+            .then(module => {
+                const OLCesium = module.default || module.OLCesium;
+                if (OLCesium) {
+                    window.OLCesium = OLCesium;
+                    window.olcs = Object.assign({}, module, {OLCesium});
+                }
+                return OLCesium || null;
+            })
+            .catch(error => {
+                state.olCesiumPromise = null;
+                throw error;
+            });
+    }
+    try {
+        return await state.olCesiumPromise;
+    } catch (error) {
+        initCesiumFallback(`OL-Cesium 加载失败，已启用 Cesium：${error.message}`);
+        return null;
+    }
 }
 
 function getCesiumScene() {
@@ -642,15 +679,15 @@ function set3dEnabled(enabled) {
     return false;
 }
 
-function ensure3dReady() {
+async function ensure3dReady() {
     if ((state.ol3d || state.cesiumViewer) && window.Cesium) {
         return true;
     }
-    const OLCesium = getOlCesiumConstructor();
     if (!window.Cesium) {
         setMapLog("CesiumJS 未加载。");
         return false;
     }
+    const OLCesium = await getOlCesiumConstructor();
     if (!OLCesium) {
         initCesiumFallback("Cesium 三维预览已启用。");
         return Boolean(state.cesiumViewer);
@@ -768,11 +805,11 @@ function fitFeatureExtent(features) {
 }
 
 async function previewDataset(datasetName, tilesetUrl) {
-    if (!ensure3dReady()) {
+    if (!await ensure3dReady()) {
         return;
     }
     document.getElementById("activeDatasetName").textContent = datasetName || "未命名三维数据";
-    switchPreviewMode(true);
+    await switchPreviewMode(true);
     setMapLog("加载三维瓦片...");
     const scene = getCesiumScene();
     if (!scene) {
@@ -810,14 +847,15 @@ async function zoomToTileset(scene, tileset) {
     return null;
 }
 
-function switchPreviewMode(enable3d) {
-    if (enable3d && !ensure3dReady()) {
-        return;
+async function switchPreviewMode(enable3d) {
+    if (enable3d && !await ensure3dReady()) {
+        return false;
     }
     set3dEnabled(enable3d);
     document.getElementById("view2d").classList.toggle("active", !enable3d);
     document.getElementById("view3d").classList.toggle("active", enable3d);
     setMapLog(enable3d ? "三维视图已开启。" : "二维视图已开启。");
+    return true;
 }
 
 function featureStyle(feature) {
