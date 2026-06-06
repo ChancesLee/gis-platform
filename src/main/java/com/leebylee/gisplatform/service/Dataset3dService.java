@@ -54,16 +54,21 @@ public class Dataset3dService {
     public Dataset3dVo import3dTiles(MultipartFile file) {
         String datasetId = UUID.randomUUID().toString();
         String name = file.getOriginalFilename() == null ? datasetId : file.getOriginalFilename();
-        Path rawDir = gisProperties.dataRoot().resolve("raw/3dtiles").resolve(datasetId);
-        Path outputDir = gisProperties.dataRoot().resolve("public/3dtiles").resolve(datasetId);
+        Path rawDir = gisProperties.workRoot().resolve("raw/3dtiles").resolve(datasetId);
+        Path outputDir = gisProperties.workRoot().resolve("public/3dtiles").resolve(datasetId);
         Path sourcePath = rawDir.resolve("source.zip");
         String rawObjectKey = "raw/3dtiles/" + datasetId + "/source.zip";
         try {
             Files.createDirectories(rawDir);
             Files.createDirectories(outputDir);
             file.transferTo(sourcePath);
+            String rawMd5 = FileMd5Utils.md5(sourcePath);
+            String duplicateDatasetId = postgisSpatialRepository.findPublishedDatasetIdByMd5(rawMd5);
+            if (duplicateDatasetId != null) {
+                return new Dataset3dVo("", name, "3DTILES", "", "FAILED: 不可重复导入");
+            }
             objectStorageService.uploadFile(rawObjectKey, sourcePath);
-            try (InputStream inputStream = Files.newInputStream(sourcePath)) {
+            try (InputStream inputStream = objectStorageService.getObject(rawObjectKey)) {
                 unzip(inputStream, outputDir);
             }
             Path tileset = findTileset(outputDir);
@@ -74,7 +79,7 @@ public class Dataset3dService {
             objectStorageService.uploadDirectory("3dtiles/" + datasetId, outputDir);
             String tilesetObjectKey = "3dtiles/" + datasetId + "/" + relativeTileset;
             String url = objectStorageService.proxyUrl(tilesetObjectKey);
-            postgisSpatialRepository.createDataset3d(datasetId, name, "3DTILES", rawObjectKey, tilesetObjectKey, url, "PUBLISHED");
+            postgisSpatialRepository.createDataset3d(datasetId, name, "3DTILES", rawObjectKey, rawMd5, tilesetObjectKey, url, "PUBLISHED");
             return new Dataset3dVo(datasetId, name, "3DTILES", url, "PUBLISHED");
         } catch (IOException | RuntimeException e) {
             throw new IllegalStateException("发布3D Tiles失败: " + e.getMessage(), e);
@@ -125,17 +130,22 @@ public class Dataset3dService {
     public Dataset3dVo importOsgbZip(MultipartFile file) {
         String datasetId = UUID.randomUUID().toString();
         String name = file.getOriginalFilename() == null ? datasetId : file.getOriginalFilename();
-        Path rawDir = gisProperties.dataRoot().resolve("raw/osgb").resolve(datasetId);
+        Path rawDir = gisProperties.workRoot().resolve("raw/osgb").resolve(datasetId);
         Path sourcePath = rawDir.resolve("source.zip");
         try {
             Files.createDirectories(rawDir);
             file.transferTo(sourcePath);
+            String rawMd5 = FileMd5Utils.md5(sourcePath);
+            String duplicateDatasetId = postgisSpatialRepository.findPublishedDatasetIdByMd5(rawMd5);
+            if (duplicateDatasetId != null) {
+                return new Dataset3dVo("", name, "OSGB", "", "FAILED: 不可重复导入");
+            }
             objectStorageService.uploadFile("raw/osgb/" + datasetId + "/source.zip", sourcePath);
             try (InputStream inputStream = Files.newInputStream(sourcePath)) {
                 unzip(inputStream, rawDir);
             }
             Path osgbRoot = findOsgbRoot(rawDir);
-            return convertAndPublishOsgb(datasetId, name, osgbRoot);
+            return convertAndPublishOsgb(datasetId, name, osgbRoot, rawMd5);
         } catch (IOException | RuntimeException e) {
             return failedDataset(datasetId, name, rawDir, e);
         }
@@ -150,7 +160,7 @@ public class Dataset3dService {
     public Dataset3dVo importOsgbPath(Path sourceDir) {
         String datasetId = UUID.randomUUID().toString();
         String name = sourceDir.getFileName() == null ? datasetId : sourceDir.getFileName().toString();
-        Path rawDir = gisProperties.dataRoot().resolve("raw/osgb").resolve(datasetId);
+        Path rawDir = gisProperties.workRoot().resolve("raw/osgb").resolve(datasetId);
         try {
             if (!Files.isDirectory(sourceDir)) {
                 throw new IllegalStateException("OSGB目录不存在: " + sourceDir);
@@ -161,7 +171,7 @@ public class Dataset3dService {
             }
             copyDirectory(osgbRoot, rawDir);
             objectStorageService.uploadDirectory("raw/osgb/" + datasetId, rawDir);
-            return convertAndPublishOsgb(datasetId, name, rawDir);
+            return convertAndPublishOsgb(datasetId, name, rawDir, null);
         } catch (IOException | RuntimeException e) {
             return failedDataset(datasetId, name, rawDir, e);
         }
@@ -202,8 +212,8 @@ public class Dataset3dService {
         }
     }
 
-    private Dataset3dVo convertAndPublishOsgb(String datasetId, String name, Path rawDir) throws IOException {
-        Path outputDir = gisProperties.dataRoot().resolve("public/3dtiles").resolve(datasetId);
+    private Dataset3dVo convertAndPublishOsgb(String datasetId, String name, Path rawDir, String rawMd5) throws IOException {
+        Path outputDir = gisProperties.workRoot().resolve("public/3dtiles").resolve(datasetId);
         Files.createDirectories(outputDir);
         osgbCommandService.convertTo3dTiles(rawDir, outputDir);
         Path tileset = findTileset(outputDir);
@@ -214,13 +224,13 @@ public class Dataset3dService {
         objectStorageService.uploadDirectory("3dtiles/" + datasetId, outputDir);
         String tilesetObjectKey = "3dtiles/" + datasetId + "/" + relativeTileset;
         String url = objectStorageService.proxyUrl(tilesetObjectKey);
-        postgisSpatialRepository.createDataset3d(datasetId, name, "OSGB", "raw/osgb/" + datasetId, tilesetObjectKey, url, "PUBLISHED");
+        postgisSpatialRepository.createDataset3d(datasetId, name, "OSGB", "raw/osgb/" + datasetId, rawMd5, tilesetObjectKey, url, "PUBLISHED");
         return new Dataset3dVo(datasetId, name, "OSGB", url, "PUBLISHED");
     }
 
     private Dataset3dVo failedDataset(String datasetId, String name, Path rawDir, Exception exception) {
         String message = exception.getMessage();
-        postgisSpatialRepository.createDataset3d(datasetId, name, "OSGB", "raw/osgb/" + datasetId, "raw/osgb/" + datasetId, "", "FAILED");
+        postgisSpatialRepository.createDataset3d(datasetId, name, "OSGB", "raw/osgb/" + datasetId, null, "raw/osgb/" + datasetId, "", "FAILED");
         return new Dataset3dVo(datasetId, name, "OSGB", "", "FAILED: " + message);
     }
 

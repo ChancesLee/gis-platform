@@ -39,14 +39,14 @@ management:
         include: health,info
 
 gis:
-  data-root: ${GIS_DATA_ROOT:/Users/leebylee/Docker/gis-platform}
-  worker-data-root: ${GIS_WORKER_DATA_ROOT:/data}
+  work-root: ${GIS_WORK_ROOT:${GIS_DATA_ROOT:/Users/leebylee/Docker/gis-platform/work}}
+  worker-work-root: ${GIS_WORKER_WORK_ROOT:${GIS_WORKER_DATA_ROOT:/data/work}}
   gdal-container-name: ${GDAL_CONTAINER_NAME:gdal}
   osgb-converter-container-name: ${OSGB_CONVERTER_CONTAINER_NAME:osgb-converter}
-  public-3dtiles-url-prefix: ${GIS_PUBLIC_3DTILES_URL_PREFIX:http://localhost:8090/3dtiles}
   command-timeout-seconds: ${GIS_COMMAND_TIMEOUT_SECONDS:1800}
   minio-endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
   minio-access-key: ${MINIO_ACCESS_KEY:minioadmin}
   minio-secret-key: ${MINIO_SECRET_KEY:minioadmin}
   minio-bucket: ${MINIO_BUCKET:gis-platform}
+  minio-auto-create-bucket: ${MINIO_AUTO_CREATE_BUCKET:true}
   object-proxy-url-prefix: ${GIS_OBJECT_PROXY_URL_PREFIX:http://localhost:8080/api/gis/objects}

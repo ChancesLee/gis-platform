@@ -7,8 +7,8 @@ import org.springframework.stereotype.Service;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -40,9 +40,10 @@ public class GdalCommandService {
      * @return 图层名称列表
      */
     public List<String> listLayers(Path mdbPath) {
-        String workerPath = toWorkerPath(mdbPath);
+        PgeoDataSource dataSource = createPgeoDataSource(mdbPath);
         CommandResult result = run(List.of("docker", "exec", gisProperties.gdalContainerName(),
-                "ogrinfo", "-json", "PGeo:" + workerPath));
+                "env", "ODBCINI=" + dataSource.workerOdbcIniPath(),
+                "ogrinfo", "-json", "PGeo:" + dataSource.dsn()));
         if (result.exitCode() != 0) {
             throw new IllegalStateException(result.output());
         }
@@ -57,9 +58,11 @@ public class GdalCommandService {
      * @param outputPath 输出宿主机路径
      */
     public void convertLayerToGeoJsonSeq(Path mdbPath, String layerName, Path outputPath) {
-        String input = "PGeo:" + toWorkerPath(mdbPath);
+        PgeoDataSource dataSource = createPgeoDataSource(mdbPath);
+        String input = "PGeo:" + dataSource.dsn();
         String output = toWorkerPath(outputPath);
         CommandResult result = run(List.of("docker", "exec", gisProperties.gdalContainerName(),
+                "env", "ODBCINI=" + dataSource.workerOdbcIniPath(),
                 "ogr2ogr", "-f", "GeoJSONSeq", output, input, layerName, "-t_srs", "EPSG:4326"));
         if (result.exitCode() != 0) {
             throw new IllegalStateException(result.output());
@@ -73,9 +76,31 @@ public class GdalCommandService {
      * @return GDAL容器内路径
      */
     public String toWorkerPath(Path hostPath) {
-        Path relative = gisProperties.dataRoot().toAbsolutePath().normalize()
+        Path relative = gisProperties.workRoot().toAbsolutePath().normalize()
                 .relativize(hostPath.toAbsolutePath().normalize());
-        return gisProperties.workerDataRoot().replaceAll("/$", "") + "/" + relative.toString().replace('\\', '/');
+        return gisProperties.workerWorkRoot().replaceAll("/$", "") + "/" + relative.toString().replace('\\', '/');
+    }
+
+    /**
+     * 创建PGeo访问MDB所需的ODBC数据源配置。
+     *
+     * @param mdbPath MDB宿主机路径
+     * @return PGeo数据源配置
+     */
+    private PgeoDataSource createPgeoDataSource(Path mdbPath) {
+        String workerMdbPath = toWorkerPath(mdbPath);
+        String dsn = "pgeo";
+        Path odbcIniPath = mdbPath.getParent().resolve("pgeo-odbc.ini");
+        String content = "[" + dsn + "]\n"
+                + "Driver=Microsoft Access Driver (*.mdb)\n"
+                + "DBQ=" + workerMdbPath + "\n"
+                + "Database=" + workerMdbPath + "\n";
+        try {
+            Files.writeString(odbcIniPath, content, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IllegalStateException("创建PGeo ODBC配置失败: " + odbcIniPath, e);
+        }
+        return new PgeoDataSource(dsn, toWorkerPath(odbcIniPath));
     }
 
     private CommandResult run(List<String> command) {
@@ -113,5 +138,14 @@ public class GdalCommandService {
         } catch (IOException e) {
             throw new IllegalStateException("解析GDAL图层JSON失败", e);
         }
+    }
+
+    /**
+     * PGeo数据源信息。
+     *
+     * @param dsn ODBC数据源名称
+     * @param workerOdbcIniPath GDAL容器内ODBC配置路径
+     */
+    private record PgeoDataSource(String dsn, String workerOdbcIniPath) {
     }
 }

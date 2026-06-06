@@ -49,9 +49,9 @@ public class OsgbCommandService {
      * @return 转换容器内路径
      */
     public String toWorkerPath(Path hostPath) {
-        Path relative = gisProperties.dataRoot().toAbsolutePath().normalize()
+        Path relative = gisProperties.workRoot().toAbsolutePath().normalize()
                 .relativize(hostPath.toAbsolutePath().normalize());
-        return gisProperties.workerDataRoot().replaceAll("/$", "") + "/" + relative.toString().replace('\\', '/');
+        return gisProperties.workerWorkRoot().replaceAll("/$", "") + "/" + relative.toString().replace('\\', '/');
     }
 
     private CommandResult run(List<String> command) {

@@ -10,7 +10,7 @@
 - 二维 `.mdb` Personal Geodatabase 通过 GDAL 转换后入库。
 - 本地阶段用 PostGIS 代替达梦。
 - 后期生产环境支持切换到达梦。
-- 三维第一阶段支持 3D Tiles zip 上传和 Nginx 静态发布。
+- 三维第一阶段支持 3D Tiles zip 上传，统一通过 API 代理 MinIO 对象发布。
 - OSGB 转 3D Tiles 通过 `osgb-converter` 容器扩展。
 - 最终支持内网 Linux 离线 Docker Compose 部署。
 
@@ -25,7 +25,6 @@
 - PostgreSQL JDBC
 - PostGIS 15-3.3，本地阶段空间数据库
 - GDAL自定义容器：`gis-platform/gdal-mdb:1.0.0`，基于官方GDAL镜像补充MDB Tools ODBC驱动
-- Nginx 1.27 Alpine，用于发布三维静态资源
 - MinIO，用于保存上传原始文件、处理结果文件和三维瓦片对象
 - Docker / Docker Compose
 
@@ -44,10 +43,6 @@ gdal-worker
 postgis
   本地空间数据库
   临时代替达梦
-
-gis-nginx
-  静态资源服务
-  负责发布 /3dtiles/**
 
 minio
   对象存储服务
@@ -90,8 +85,6 @@ osgb-converter
 │   └── 3dtiles/
 ├── postgis/
 │   └── data/
-├── nginx/
-│   └── default.conf
 └── logs/
 ```
 
@@ -99,7 +92,6 @@ osgb-converter
 
 ```text
 gdal:/data
-gis-nginx:/usr/share/nginx/html
 postgis:/var/lib/postgresql/data
 minio:/data
 ```
@@ -111,7 +103,8 @@ minio:/data
 ```text
 gdal
 postgis
-gis-nginx
+minio
+osgb-converter
 ```
 
 当前挂载：
@@ -122,10 +115,6 @@ gdal:
 
 postgis:
   /Users/leebylee/Docker/gis-platform/postgis/data -> /var/lib/postgresql/data
-
-gis-nginx:
-  /Users/leebylee/Docker/gis-platform/public -> /usr/share/nginx/html
-  /Users/leebylee/Docker/gis-platform/nginx/default.conf -> /etc/nginx/conf.d/default.conf
 
 osgb-converter:
   /Users/leebylee/Docker/gis-platform -> /data
@@ -334,7 +323,6 @@ Dameng:
 ```text
 deploy/docker-compose.offline.yml
 deploy/.env.example
-deploy/nginx/default.conf
 deploy/scripts/load-images.sh
 deploy/scripts/start.sh
 deploy/scripts/stop.sh
@@ -358,7 +346,8 @@ deploy/README.md
 ```text
 gis-platform/gis-api:1.0.0
 gis-platform/gdal-mdb:1.0.0
-nginx:1.27-alpine
+winner1/3dtiles:1.0
+mysql:8.4
 postgis/postgis:15-3.3
 minio/minio:latest
 ```
@@ -403,20 +392,6 @@ docker exec gdal sh -lc 'ogrinfo --formats | grep -i PGeo'
 
 ```text
 docker exec gdal ogrinfo PGeo:/data/raw/vector/demo.mdb
-```
-
-### 本地验证 Nginx
-
-容器内：
-
-```text
-docker exec gis-nginx wget -qO- http://127.0.0.1/
-```
-
-宿主机：
-
-```text
-http://localhost:8090/
 ```
 
 ### 本地验证 PostGIS

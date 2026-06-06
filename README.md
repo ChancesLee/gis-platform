@@ -10,25 +10,24 @@
 - `minio`：保存上传原始文件、转换结果文件和三维瓦片对象。
 - `mysql`：持久化导入任务、二维图层元数据、三维数据集元数据。
 - `postgis`：临时持久化二维空间要素，后续可替换达梦。
-- `gis-nginx`：发布`3D Tiles`。
 
-## 本地共享目录
+## 本地临时工作目录
 
 ```text
-/Users/leebylee/Docker/gis-platform
+/Users/leebylee/Docker/gis-platform/work
 ```
 
-容器内统一使用：
+转换容器内使用：
 
 ```text
-/data
+/data/work
 ```
 
 生产语义：
 
 ```text
 MinIO = 持久文件层
-GIS_DATA_ROOT = 本机临时工作目录，只给转换容器读写，不作为生产共享文件服务器
+GIS_WORK_ROOT = 本机临时工作目录，只给转换容器读写，不作为生产共享文件服务器
 MySQL = 元数据持久化主库
 PostGIS = 二维空间要素临时库，后续替换达梦
 动态数据源 = master(MySQL) + spatial(PostGIS/达梦)
@@ -156,7 +155,8 @@ http://localhost:8080/api/gis/objects/3dtiles/{datasetId}/tileset.json
 gdal
 mysql
 postgis
-gis-nginx
+minio
+osgb-converter
 ```
 
 项目本地运行时会调用：
@@ -172,20 +172,22 @@ docker exec osgb-converter /bin/bash -lc "cd /3dtiles && export LD_LIBRARY_PATH=
 OSGB转换使用`winner1/3dtiles:1.0`容器。输入目录会先复制到本机临时目录：
 
 ```text
-/Users/leebylee/Docker/gis-platform/raw/osgb/{datasetId}
+/Users/leebylee/Docker/gis-platform/work/raw/osgb/{datasetId}
 ```
 
 转换结果输出到：
 
 ```text
-/Users/leebylee/Docker/gis-platform/public/3dtiles/{datasetId}
+/Users/leebylee/Docker/gis-platform/work/public/3dtiles/{datasetId}
 ```
 
 转换成功后必须存在：
 
 ```text
-/Users/leebylee/Docker/gis-platform/public/3dtiles/{datasetId}/tileset.json
+/Users/leebylee/Docker/gis-platform/work/public/3dtiles/{datasetId}/tileset.json
 ```
+
+`public/3dtiles`只是本机转换临时目录，不作为对外静态发布目录。
 
 转换完成后，结果会上传到MinIO：
 
@@ -224,9 +226,11 @@ Bucket: gis-platform
 GET /api/gis/objects/{objectKey}
 ```
 
+三维`tilesetUrl`统一返回API代理地址，不再依赖Nginx静态发布。
+
 ## 离线部署
 
-见：
+离线部署流程、镜像准备、内网启动、更新和排障见：
 
 ```text
 deploy/docker-compose.offline.yml

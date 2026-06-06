@@ -169,8 +169,10 @@ function submit(url, data, scope) {
             return;
         }
         const items = Array.isArray(payload.data) ? payload.data : [payload.data];
-        renderResults(scope, items.filter(Boolean));
-        setLog(scope, `处理完成，返回 ${items.length} 条结果。`);
+        const validItems = items.filter(Boolean);
+        renderResults(scope, validItems);
+        const failedMessage = firstFailedMessage(validItems);
+        setLog(scope, failedMessage || `处理完成，返回 ${items.length} 条结果。`);
         if (scope === "vector") {
             refreshLayers();
         } else {
@@ -272,8 +274,8 @@ function renderVectorResult(item) {
             <b>message</b><span>${escapeHtml(item.message || "-")}</span>
         </div>
         <div class="link-row">
-            <a href="${API.layers}" target="_blank" rel="noreferrer">图层列表 JSON</a>
-            <a href="/api/gis/layers/{layerId}/features?bbox=116,39,117,40" target="_blank" rel="noreferrer">bbox 查询模板</a>
+            <a href="${API.layers}" target="_blank" rel="noreferrer">图层列表 JSON</a>${renderHelpTip("打开二维图层列表接口，返回已发布图层的 JSON。用于复制 layerId、确认要素数量。")}
+            <a href="/api/gis/layers/{layerId}/features?bbox=116,39,117,40" target="_blank" rel="noreferrer">bbox 查询模板</a>${renderHelpTip("按范围查询图层要素。把 {layerId} 换成真实图层 ID，bbox 格式为 minx,miny,maxx,maxy，经纬度顺序。")}
         </div>
     `;
     return node;
@@ -295,8 +297,8 @@ function renderDatasetResult(item) {
             <b>返回地址</b><span>${escapeHtml(tilesetUrl || "-")}</span>
         </div>
         <div class="link-row">
-            ${proxyUrl ? `<a href="${escapeAttribute(proxyUrl)}" target="_blank" rel="noreferrer">打开 API 代理</a>` : ""}
-            ${tilesetUrl ? `<a href="${escapeAttribute(tilesetUrl)}" target="_blank" rel="noreferrer">打开 tilesetUrl</a>` : ""}
+            ${proxyUrl ? `<a href="${escapeAttribute(proxyUrl)}" target="_blank" rel="noreferrer">打开 API 代理</a>${renderHelpTip("通过后端 API 代理读取 MinIO 中的 tileset.json。Cesium 或浏览器都可以用这个地址访问三维瓦片入口。")}` : ""}
+            ${tilesetUrl ? `<a href="${escapeAttribute(tilesetUrl)}" target="_blank" rel="noreferrer">打开 tilesetUrl</a>${renderHelpTip("打开接口返回的 tilesetUrl。它是三维数据集入口地址，可给 Cesium 加载 3D Tiles。")}` : ""}
         </div>
     `;
     return node;
@@ -416,4 +418,19 @@ function escapeHtml(value) {
 
 function escapeAttribute(value) {
     return escapeHtml(value).replaceAll("`", "&#096;");
+}
+
+function renderHelpTip(text) {
+    const safeText = escapeAttribute(text);
+    return `<span class="help-tip" tabindex="0" role="img" aria-label="${safeText}" data-tip="${safeText}">?</span>`;
+}
+
+function firstFailedMessage(items) {
+    const failed = items.find(item => String(item.status || "").startsWith("FAILED"));
+    if (!failed) {
+        return "";
+    }
+    return String(failed.status || "").includes("不可重复导入")
+        ? "不可重复导入"
+        : (failed.message || failed.status || "处理失败");
 }

@@ -543,6 +543,51 @@ h2 {
     background: #f7fbff;
 }
 
+.help-tip {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    align-self: center;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    background: #fff;
+    color: var(--muted);
+    cursor: help;
+    font-size: 12px;
+    font-weight: 900;
+    line-height: 1;
+}
+
+.help-tip::after {
+    content: attr(data-tip);
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 8px);
+    z-index: 5;
+    width: min(280px, calc(100vw - 48px));
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #142033;
+    color: #fff;
+    padding: 9px 10px;
+    box-shadow: 0 10px 24px rgba(20, 32, 51, 0.18);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.5;
+    opacity: 0;
+    pointer-events: none;
+    transform: translate(-50%, 4px);
+    transition: opacity 140ms ease, transform 140ms ease;
+}
+
+.help-tip:hover::after,
+.help-tip:focus-visible::after {
+    opacity: 1;
+    transform: translate(-50%, 0);
+}
+
 .inventory-panel {
     padding: 18px;
 }

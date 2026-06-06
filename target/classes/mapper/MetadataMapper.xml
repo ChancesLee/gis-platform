@@ -25,9 +25,19 @@
     </resultMap>
 
     <insert id="insertTask">
-        INSERT INTO gis_import_task(id, data_category, file_name, file_path, status, message)
-        VALUES (#{id}, #{category}, #{fileName}, #{filePath}, 'WAITING', '')
+        INSERT INTO gis_import_task(id, data_category, file_name, file_path, file_md5, status, message)
+        VALUES (#{id}, #{category}, #{fileName}, #{filePath}, #{fileMd5}, 'WAITING', '')
     </insert>
+
+    <select id="selectSuccessfulTaskIdByMd5" resultType="java.lang.String">
+        SELECT id
+        FROM gis_import_task
+        WHERE data_category = #{category}
+          AND file_md5 = #{fileMd5}
+          AND status = 'SUCCESS'
+        ORDER BY create_time DESC
+        LIMIT 1
+    </select>
 
     <update id="updateTask">
         UPDATE gis_import_task
@@ -53,9 +63,18 @@
     </select>
 
     <insert id="insertDataset3d">
-        INSERT INTO gis_3d_dataset(id, name, data_type, raw_path, tileset_path, tileset_url, status)
-        VALUES (#{id}, #{name}, #{dataType}, #{rawPath}, #{tilesetPath}, #{tilesetUrl}, #{status})
+        INSERT INTO gis_3d_dataset(id, name, data_type, raw_path, raw_md5, tileset_path, tileset_url, status)
+        VALUES (#{id}, #{name}, #{dataType}, #{rawPath}, #{rawMd5}, #{tilesetPath}, #{tilesetUrl}, #{status})
     </insert>
+
+    <select id="selectPublishedDatasetIdByMd5" resultType="java.lang.String">
+        SELECT id
+        FROM gis_3d_dataset
+        WHERE raw_md5 = #{rawMd5}
+          AND status = 'PUBLISHED'
+        ORDER BY create_time DESC
+        LIMIT 1
+    </select>
 
     <select id="selectDataset3d" resultMap="Dataset3dVoMap">
         SELECT id, name, data_type, tileset_url, status

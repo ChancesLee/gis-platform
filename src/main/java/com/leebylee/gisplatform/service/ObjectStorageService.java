@@ -48,6 +48,9 @@ public class ObjectStorageService {
                     .bucket(gisProperties.minioBucket())
                     .build());
             if (!exists) {
+                if (!gisProperties.minioAutoCreateBucket()) {
+                    throw new IllegalStateException("MinIO存储桶不存在: " + gisProperties.minioBucket());
+                }
                 minioClient.makeBucket(MakeBucketArgs.builder()
                         .bucket(gisProperties.minioBucket())
                         .build());
@@ -107,6 +110,23 @@ public class ObjectStorageService {
                     .build());
         } catch (Exception e) {
             throw new IllegalStateException("读取对象失败: " + objectKey, e);
+        }
+    }
+
+    /**
+     * 下载对象到本地临时文件。
+     *
+     * @param objectKey 对象Key
+     * @param filePath 本地文件路径
+     */
+    public void downloadFile(String objectKey, Path filePath) {
+        try {
+            Files.createDirectories(filePath.getParent());
+            try (InputStream inputStream = getObject(objectKey)) {
+                Files.copy(inputStream, filePath, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException e) {
+            throw new IllegalStateException("下载对象失败: " + objectKey, e);
         }
     }
 

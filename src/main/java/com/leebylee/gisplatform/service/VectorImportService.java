@@ -58,12 +58,15 @@ public class VectorImportService {
                 return new ImportTaskVo("", "FAILED", "压缩包内未找到.mdb文件");
             }
             if (tasks.size() > 1) {
+                if (hasFailedTask(tasks)) {
+                    return new ImportTaskVo("", "FAILED", "压缩包内存在重复导入或失败MDB，请使用批量接口获取完整结果");
+                }
                 return new ImportTaskVo("", "SUCCESS", "压缩包内MDB数量: " + tasks.size() + "，请使用批量接口获取完整结果");
             }
             return tasks.get(0);
         }
         String taskId = UUID.randomUUID().toString();
-        Path taskDir = gisProperties.dataRoot().resolve("raw/vector").resolve(taskId);
+        Path taskDir = gisProperties.workRoot().resolve("raw/vector").resolve(taskId);
         Path sourcePath = taskDir.resolve("source.mdb");
         try {
             Files.createDirectories(taskDir);
@@ -95,8 +98,8 @@ public class VectorImportService {
     }
 
     private ImportTaskVo importMdbPath(Path inputPath, String originalFilename, String taskId) {
-        Path taskDir = gisProperties.dataRoot().resolve("raw/vector").resolve(taskId);
-        Path processedDir = gisProperties.dataRoot().resolve("processed/vector").resolve(taskId);
+        Path taskDir = gisProperties.workRoot().resolve("raw/vector").resolve(taskId);
+        Path processedDir = gisProperties.workRoot().resolve("processed/vector").resolve(taskId);
         Path sourcePath = taskDir.resolve("source.mdb");
         String sourceObjectKey = "raw/vector/" + taskId + "/source.mdb";
         try {
@@ -105,8 +108,13 @@ public class VectorImportService {
             if (!inputPath.toAbsolutePath().normalize().equals(sourcePath.toAbsolutePath().normalize())) {
                 Files.copy(inputPath, sourcePath, StandardCopyOption.REPLACE_EXISTING);
             }
+            String fileMd5 = FileMd5Utils.md5(sourcePath);
+            String duplicateTaskId = postgisSpatialRepository.findSuccessfulTaskIdByMd5("VECTOR", fileMd5);
+            if (duplicateTaskId != null) {
+                return new ImportTaskVo("", "FAILED", "不可重复导入");
+            }
             objectStorageService.uploadFile(sourceObjectKey, sourcePath);
-            postgisSpatialRepository.createTask(taskId, "VECTOR", originalFilename, sourceObjectKey);
+            postgisSpatialRepository.createTask(taskId, "VECTOR", originalFilename, sourceObjectKey, fileMd5);
             postgisSpatialRepository.updateTask(taskId, "PARSING", "开始识别图层");
 
             List<String> layers = gdalCommandService.listLayers(sourcePath);
@@ -129,7 +137,7 @@ public class VectorImportService {
 
     private List<ImportTaskVo> importMdbZip(MultipartFile file) {
         String archiveId = UUID.randomUUID().toString();
-        Path extractDir = gisProperties.dataRoot().resolve("raw/vector-archives").resolve(archiveId);
+        Path extractDir = gisProperties.workRoot().resolve("raw/vector-archives").resolve(archiveId);
         List<ImportTaskVo> tasks = new ArrayList<>();
         try {
             Files.createDirectories(extractDir);
@@ -172,5 +180,15 @@ public class VectorImportService {
 
     private String safeFileName(String input) {
         return input.replaceAll("[^a-zA-Z0-9._-]", "_");
+    }
+
+    /**
+     * 判断任务列表是否存在失败任务。
+     *
+     * @param tasks 导入任务列表
+     * @return 是否存在失败任务
+     */
+    private boolean hasFailedTask(List<ImportTaskVo> tasks) {
+        return tasks.stream().anyMatch(task -> String.valueOf(task.status()).startsWith("FAILED"));
     }
 }

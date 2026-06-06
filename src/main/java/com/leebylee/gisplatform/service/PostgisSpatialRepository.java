@@ -48,9 +48,21 @@ public class PostgisSpatialRepository {
      * @param category 数据类别
      * @param fileName 文件名
      * @param filePath 文件路径
+     * @param fileMd5 文件MD5
      */
-    public void createTask(String id, String category, String fileName, String filePath) {
-        metadataMapper.insertTask(id, category, fileName, filePath);
+    public void createTask(String id, String category, String fileName, String filePath, String fileMd5) {
+        metadataMapper.insertTask(id, category, fileName, filePath, fileMd5);
+    }
+
+    /**
+     * 查询成功导入任务ID。
+     *
+     * @param category 数据类别
+     * @param fileMd5 文件MD5
+     * @return 任务ID
+     */
+    public String findSuccessfulTaskIdByMd5(String category, String fileMd5) {
+        return metadataMapper.selectSuccessfulTaskIdByMd5(category, fileMd5);
     }
 
     /**
@@ -89,6 +101,9 @@ public class PostgisSpatialRepository {
             while ((line = reader.readLine()) != null) {
                 JsonNode feature = objectMapper.readTree(line);
                 JsonNode geometry = feature.path("geometry");
+                if (isEmptyGeometry(geometry)) {
+                    continue;
+                }
                 JsonNode properties = feature.path("properties");
                 String sourceId = feature.path("id").asText(null);
                 spatialFeatureMapper.insertFeature(UUID.randomUUID().toString(), layerId, sourceId,
@@ -100,6 +115,18 @@ public class PostgisSpatialRepository {
         }
         metadataMapper.updateLayerFeatureCount(layerId, count);
         return count;
+    }
+
+    private boolean isEmptyGeometry(JsonNode geometry) {
+        if (geometry.isMissingNode() || geometry.isNull()) {
+            return true;
+        }
+        String type = geometry.path("type").asText("");
+        if (type.isBlank()) {
+            return true;
+        }
+        JsonNode coordinates = geometry.path("coordinates");
+        return !"GeometryCollection".equals(type) && (coordinates.isMissingNode() || coordinates.isNull());
     }
 
     /**
@@ -132,13 +159,24 @@ public class PostgisSpatialRepository {
      * @param name 数据集名称
      * @param dataType 三维数据类型
      * @param rawPath 原始数据路径
+     * @param rawMd5 原始文件MD5
      * @param tilesetPath tileset本地路径
      * @param tilesetUrl tileset访问地址
      * @param status 发布状态
      */
-    public void createDataset3d(String id, String name, String dataType, String rawPath, String tilesetPath,
+    public void createDataset3d(String id, String name, String dataType, String rawPath, String rawMd5, String tilesetPath,
                                 String tilesetUrl, String status) {
-        metadataMapper.insertDataset3d(id, name, dataType, rawPath, tilesetPath, tilesetUrl, status);
+        metadataMapper.insertDataset3d(id, name, dataType, rawPath, rawMd5, tilesetPath, tilesetUrl, status);
+    }
+
+    /**
+     * 查询已发布三维数据集ID。
+     *
+     * @param rawMd5 原始文件MD5
+     * @return 三维数据集ID
+     */
+    public String findPublishedDatasetIdByMd5(String rawMd5) {
+        return metadataMapper.selectPublishedDatasetIdByMd5(rawMd5);
     }
 
     /**

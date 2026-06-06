@@ -9,7 +9,7 @@ services:
     ports:
       - "8080:8080"
     volumes:
-      - /Users/leebylee/Docker/gis-platform:/Users/leebylee/Docker/gis-platform
+      - /Users/leebylee/Docker/gis-platform/work:/work
       - /Users/leebylee/项目资料:/Users/leebylee/项目资料:ro
       - /var/run/docker.sock:/var/run/docker.sock
     environment:
@@ -23,11 +23,10 @@ services:
       POSTGIS_DB: gisdb
       POSTGIS_USER: postgres
       POSTGIS_PASSWORD: 123456
-      GIS_DATA_ROOT: /Users/leebylee/Docker/gis-platform
-      GIS_WORKER_DATA_ROOT: /data
+      GIS_WORK_ROOT: /work
+      GIS_WORKER_WORK_ROOT: /data/work
       GDAL_CONTAINER_NAME: gdal
       OSGB_CONVERTER_CONTAINER_NAME: osgb-converter
-      GIS_PUBLIC_3DTILES_URL_PREFIX: http://localhost:8090/3dtiles
       MINIO_ENDPOINT: http://minio:9000
       MINIO_ACCESS_KEY: minioadmin
       MINIO_SECRET_KEY: minioadmin
@@ -99,13 +98,3 @@ services:
     volumes:
       - /Users/leebylee/Docker/gis-platform/postgis/data:/var/lib/postgresql/data
       - ./src/main/resources/db/postgis-spatial-schema.sql:/docker-entrypoint-initdb.d/01-postgis-spatial-schema.sql:ro
-
-  gis-nginx:
-    image: nginx:1.27-alpine
-    container_name: gis-nginx
-    restart: unless-stopped
-    ports:
-      - "8090:80"
-    volumes:
-      - /Users/leebylee/Docker/gis-platform/public:/usr/share/nginx/html
-      - /Users/leebylee/Docker/gis-platform/nginx/default.conf:/etc/nginx/conf.d/default.conf
