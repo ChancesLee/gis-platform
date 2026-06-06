@@ -8,6 +8,23 @@
         VALUES (#{id}, #{layerId}, #{sourceId}, #{properties}::jsonb, ST_SetSRID(ST_GeomFromGeoJSON(#{geometry}), 4326))
     </insert>
 
+    <insert id="insertFeatures">
+        INSERT INTO gis_feature(id, layer_id, source_id, properties, geom)
+        VALUES
+        <foreach collection="features" item="feature" separator=",">
+            (#{feature.id}, #{feature.layerId}, #{feature.sourceId}, #{feature.properties}::jsonb,
+             ST_SetSRID(ST_GeomFromGeoJSON(#{feature.geometry}), 4326))
+        </foreach>
+    </insert>
+
+    <delete id="deleteFeaturesByLayerIds">
+        DELETE FROM gis_feature
+        WHERE layer_id IN
+        <foreach collection="layerIds" item="layerId" open="(" separator="," close=")">
+            #{layerId}
+        </foreach>
+    </delete>
+
     <select id="selectFeatures" resultType="java.lang.String">
         SELECT json_build_object(
             'type', 'FeatureCollection',

@@ -56,6 +56,17 @@
         WHERE id = #{id}
     </update>
 
+    <select id="selectLayerIdsByTaskId" resultType="java.lang.String">
+        SELECT id
+        FROM gis_layer
+        WHERE task_id = #{taskId}
+    </select>
+
+    <delete id="deleteLayersByTaskId">
+        DELETE FROM gis_layer
+        WHERE task_id = #{taskId}
+    </delete>
+
     <select id="selectLayers" resultMap="LayerVoMap">
         SELECT id, task_id, layer_name, geom_type, srid, feature_count
         FROM gis_layer

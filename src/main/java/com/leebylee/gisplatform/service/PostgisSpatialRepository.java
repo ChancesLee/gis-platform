@@ -6,6 +6,7 @@ import com.leebylee.gisplatform.mapper.MetadataMapper;
 import com.leebylee.gisplatform.mapper.SpatialFeatureMapper;
 import com.leebylee.gisplatform.model.Dataset3dVo;
 import com.leebylee.gisplatform.model.LayerVo;
+import com.leebylee.gisplatform.model.SpatialFeatureInsert;
 import org.springframework.stereotype.Repository;
 
 import java.io.BufferedReader;
@@ -13,6 +14,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -21,6 +23,8 @@ import java.util.UUID;
  */
 @Repository
 public class PostgisSpatialRepository {
+
+    private static final int FEATURE_BATCH_SIZE = 200;
 
     private final MetadataMapper metadataMapper;
     private final SpatialFeatureMapper spatialFeatureMapper;
@@ -88,6 +92,19 @@ public class PostgisSpatialRepository {
     }
 
     /**
+     * 清理导入任务已写入的图层和空间要素。
+     *
+     * @param taskId 任务ID
+     */
+    public void cleanupVectorTaskData(String taskId) {
+        List<String> layerIds = metadataMapper.selectLayerIdsByTaskId(taskId);
+        if (!layerIds.isEmpty()) {
+            spatialFeatureMapper.deleteFeaturesByLayerIds(layerIds);
+            metadataMapper.deleteLayersByTaskId(taskId);
+        }
+    }
+
+    /**
      * 导入GeoJSONSeq文件。
      *
      * @param layerId 图层ID
@@ -96,6 +113,7 @@ public class PostgisSpatialRepository {
      */
     public int importGeoJsonSeq(String layerId, Path geoJsonSeqPath) {
         int count = 0;
+        List<SpatialFeatureInsert> batch = new ArrayList<>(FEATURE_BATCH_SIZE);
         try (BufferedReader reader = Files.newBufferedReader(geoJsonSeqPath)) {
             String line;
             while ((line = reader.readLine()) != null) {
@@ -106,9 +124,16 @@ public class PostgisSpatialRepository {
                 }
                 JsonNode properties = feature.path("properties");
                 String sourceId = feature.path("id").asText(null);
-                spatialFeatureMapper.insertFeature(UUID.randomUUID().toString(), layerId, sourceId,
-                        properties.isMissingNode() ? "{}" : properties.toString(), geometry.toString());
+                batch.add(new SpatialFeatureInsert(UUID.randomUUID().toString(), layerId, sourceId,
+                        properties.isMissingNode() ? "{}" : properties.toString(), geometry.toString()));
                 count++;
+                if (batch.size() >= FEATURE_BATCH_SIZE) {
+                    spatialFeatureMapper.insertFeatures(batch);
+                    batch.clear();
+                }
+            }
+            if (!batch.isEmpty()) {
+                spatialFeatureMapper.insertFeatures(batch);
             }
         } catch (IOException e) {
             throw new IllegalStateException("读取GeoJSONSeq失败: " + geoJsonSeqPath, e);

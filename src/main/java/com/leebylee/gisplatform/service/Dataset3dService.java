@@ -22,6 +22,9 @@ import java.util.zip.ZipInputStream;
 @Service
 public class Dataset3dService {
 
+    private static final int MAX_BATCH_FILES = 10;
+    private static final long MAX_BATCH_BYTES = 16L * 1024 * 1024 * 1024;
+
     private final GisProperties gisProperties;
     private final OsgbCommandService osgbCommandService;
     private final ObjectStorageService objectStorageService;
@@ -52,6 +55,7 @@ public class Dataset3dService {
      * @return 三维数据集
      */
     public Dataset3dVo import3dTiles(MultipartFile file) {
+        validateSingleFile(file);
         String datasetId = UUID.randomUUID().toString();
         String name = file.getOriginalFilename() == null ? datasetId : file.getOriginalFilename();
         Path rawDir = gisProperties.workRoot().resolve("raw/3dtiles").resolve(datasetId);
@@ -68,7 +72,7 @@ public class Dataset3dService {
                 return new Dataset3dVo("", name, "3DTILES", "", "FAILED: 不可重复导入");
             }
             objectStorageService.uploadFile(rawObjectKey, sourcePath);
-            try (InputStream inputStream = objectStorageService.getObject(rawObjectKey)) {
+            try (InputStream inputStream = Files.newInputStream(sourcePath)) {
                 unzip(inputStream, outputDir);
             }
             Path tileset = findTileset(outputDir);
@@ -93,6 +97,7 @@ public class Dataset3dService {
      * @return 三维数据集
      */
     public Dataset3dVo importAuto(MultipartFile file) {
+        validateSingleFile(file);
         ZipType zipType = detectZipType(file);
         if (zipType == ZipType.TILES3D) {
             return import3dTiles(file);
@@ -104,12 +109,31 @@ public class Dataset3dService {
     }
 
     /**
+     * 发布已完成上传的三维zip文件。
+     *
+     * @param inputPath 已上传文件路径
+     * @param originalFilename 原始文件名
+     * @return 三维数据集
+     */
+    public Dataset3dVo importUploadedFile(Path inputPath, String originalFilename) {
+        ZipType zipType = detectZipType(inputPath, originalFilename);
+        if (zipType == ZipType.TILES3D) {
+            return import3dTilesPath(inputPath, originalFilename);
+        }
+        if (zipType == ZipType.OSGB) {
+            return importOsgbZipPath(inputPath, originalFilename);
+        }
+        throw new IllegalStateException("压缩包内未找到 tileset.json 或 .osgb 文件");
+    }
+
+    /**
      * 批量自动识别并发布三维zip文件。
      *
      * @param files 三维zip文件列表
      * @return 三维数据集列表
      */
     public List<Dataset3dVo> importBatch(List<MultipartFile> files) {
+        validateBatchFiles(files);
         List<Dataset3dVo> datasets = new ArrayList<>();
         for (MultipartFile file : files) {
             try {
@@ -128,6 +152,7 @@ public class Dataset3dService {
      * @return 三维数据集
      */
     public Dataset3dVo importOsgbZip(MultipartFile file) {
+        validateSingleFile(file);
         String datasetId = UUID.randomUUID().toString();
         String name = file.getOriginalFilename() == null ? datasetId : file.getOriginalFilename();
         Path rawDir = gisProperties.workRoot().resolve("raw/osgb").resolve(datasetId);
@@ -135,6 +160,65 @@ public class Dataset3dService {
         try {
             Files.createDirectories(rawDir);
             file.transferTo(sourcePath);
+            String rawMd5 = FileMd5Utils.md5(sourcePath);
+            String duplicateDatasetId = postgisSpatialRepository.findPublishedDatasetIdByMd5(rawMd5);
+            if (duplicateDatasetId != null) {
+                return new Dataset3dVo("", name, "OSGB", "", "FAILED: 不可重复导入");
+            }
+            objectStorageService.uploadFile("raw/osgb/" + datasetId + "/source.zip", sourcePath);
+            try (InputStream inputStream = Files.newInputStream(sourcePath)) {
+                unzip(inputStream, rawDir);
+            }
+            Path osgbRoot = findOsgbRoot(rawDir);
+            return convertAndPublishOsgb(datasetId, name, osgbRoot, rawMd5);
+        } catch (IOException | RuntimeException e) {
+            return failedDataset(datasetId, name, rawDir, e);
+        }
+    }
+
+    private Dataset3dVo import3dTilesPath(Path inputPath, String originalFilename) {
+        String datasetId = UUID.randomUUID().toString();
+        String name = originalFilename == null ? datasetId : originalFilename;
+        Path rawDir = gisProperties.workRoot().resolve("raw/3dtiles").resolve(datasetId);
+        Path outputDir = gisProperties.workRoot().resolve("public/3dtiles").resolve(datasetId);
+        Path sourcePath = rawDir.resolve("source.zip");
+        String rawObjectKey = "raw/3dtiles/" + datasetId + "/source.zip";
+        try {
+            Files.createDirectories(rawDir);
+            Files.createDirectories(outputDir);
+            Files.copy(inputPath, sourcePath, StandardCopyOption.REPLACE_EXISTING);
+            String rawMd5 = FileMd5Utils.md5(sourcePath);
+            String duplicateDatasetId = postgisSpatialRepository.findPublishedDatasetIdByMd5(rawMd5);
+            if (duplicateDatasetId != null) {
+                return new Dataset3dVo("", name, "3DTILES", "", "FAILED: 不可重复导入");
+            }
+            objectStorageService.uploadFile(rawObjectKey, sourcePath);
+            try (InputStream inputStream = Files.newInputStream(sourcePath)) {
+                unzip(inputStream, outputDir);
+            }
+            Path tileset = findTileset(outputDir);
+            if (tileset == null) {
+                throw new IllegalStateException("压缩包内未找到 tileset.json");
+            }
+            String relativeTileset = outputDir.relativize(tileset).toString().replace('\\', '/');
+            objectStorageService.uploadDirectory("3dtiles/" + datasetId, outputDir);
+            String tilesetObjectKey = "3dtiles/" + datasetId + "/" + relativeTileset;
+            String url = objectStorageService.proxyUrl(tilesetObjectKey);
+            postgisSpatialRepository.createDataset3d(datasetId, name, "3DTILES", rawObjectKey, rawMd5, tilesetObjectKey, url, "PUBLISHED");
+            return new Dataset3dVo(datasetId, name, "3DTILES", url, "PUBLISHED");
+        } catch (IOException | RuntimeException e) {
+            throw new IllegalStateException("发布3D Tiles失败: " + e.getMessage(), e);
+        }
+    }
+
+    private Dataset3dVo importOsgbZipPath(Path inputPath, String originalFilename) {
+        String datasetId = UUID.randomUUID().toString();
+        String name = originalFilename == null ? datasetId : originalFilename;
+        Path rawDir = gisProperties.workRoot().resolve("raw/osgb").resolve(datasetId);
+        Path sourcePath = rawDir.resolve("source.zip");
+        try {
+            Files.createDirectories(rawDir);
+            Files.copy(inputPath, sourcePath, StandardCopyOption.REPLACE_EXISTING);
             String rawMd5 = FileMd5Utils.md5(sourcePath);
             String duplicateDatasetId = postgisSpatialRepository.findPublishedDatasetIdByMd5(rawMd5);
             if (duplicateDatasetId != null) {
@@ -291,6 +375,46 @@ public class Dataset3dService {
             }
         } catch (IOException e) {
             throw new IllegalStateException("读取三维压缩包失败: " + file.getOriginalFilename(), e);
+        }
+        return hasOsgb ? ZipType.OSGB : ZipType.UNKNOWN;
+    }
+
+    private void validateSingleFile(MultipartFile file) {
+        String filename = file.getOriginalFilename();
+        if (filename == null || !filename.toLowerCase().endsWith(".zip")) {
+            throw new IllegalStateException("三维仅支持 .zip");
+        }
+        if (file.getSize() > ResumableUploadService.DATASET_MAX_BYTES) {
+            throw new IllegalStateException("三维单次上传最大支持8GB，请分批次上传");
+        }
+    }
+
+    private void validateBatchFiles(List<MultipartFile> files) {
+        if (files.size() > MAX_BATCH_FILES) {
+            throw new IllegalStateException("三维批量一次最多支持10个文件，请分批次上传");
+        }
+        long totalSize = files.stream().mapToLong(MultipartFile::getSize).sum();
+        if (totalSize > MAX_BATCH_BYTES) {
+            throw new IllegalStateException("三维批量一次最多支持16GB，请分批次上传");
+        }
+        files.forEach(this::validateSingleFile);
+    }
+
+    private ZipType detectZipType(Path filePath, String originalFilename) {
+        boolean hasOsgb = false;
+        try (ZipInputStream zipInputStream = new ZipInputStream(Files.newInputStream(filePath))) {
+            ZipEntry entry;
+            while ((entry = zipInputStream.getNextEntry()) != null) {
+                String name = entry.getName().replace('\\', '/').toLowerCase();
+                if (name.endsWith("/tileset.json") || name.equals("tileset.json")) {
+                    return ZipType.TILES3D;
+                }
+                if (name.endsWith(".osgb")) {
+                    hasOsgb = true;
+                }
+            }
+        } catch (IOException e) {
+            throw new IllegalStateException("读取三维压缩包失败: " + originalFilename, e);
         }
         return hasOsgb ? ZipType.OSGB : ZipType.UNKNOWN;
     }

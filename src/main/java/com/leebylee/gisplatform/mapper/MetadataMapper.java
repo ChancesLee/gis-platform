@@ -73,6 +73,21 @@ public interface MetadataMapper {
                                  @Param("featureCount") int featureCount);
 
     /**
+     * 按任务ID查询图层ID。
+     *
+     * @param taskId 任务ID
+     * @return 图层ID列表
+     */
+    List<String> selectLayerIdsByTaskId(@Param("taskId") String taskId);
+
+    /**
+     * 按任务ID删除图层元数据。
+     *
+     * @param taskId 任务ID
+     */
+    void deleteLayersByTaskId(@Param("taskId") String taskId);
+
+    /**
      * 查询图层列表。
      *
      * @return 图层列表

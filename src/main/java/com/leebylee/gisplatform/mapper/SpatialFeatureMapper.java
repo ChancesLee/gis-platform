@@ -1,7 +1,10 @@
 package com.leebylee.gisplatform.mapper;
 
 import com.baomidou.dynamic.datasource.annotation.DS;
+import com.leebylee.gisplatform.model.SpatialFeatureInsert;
 import org.apache.ibatis.annotations.Param;
+
+import java.util.List;
 
 /**
  * 空间要素Mapper。
@@ -23,6 +26,20 @@ public interface SpatialFeatureMapper {
                        @Param("sourceId") String sourceId,
                        @Param("properties") String properties,
                        @Param("geometry") String geometry);
+
+    /**
+     * 批量写入PostGIS空间要素。
+     *
+     * @param features 空间要素行列表
+     */
+    void insertFeatures(@Param("features") List<SpatialFeatureInsert> features);
+
+    /**
+     * 按图层ID列表删除空间要素。
+     *
+     * @param layerIds 图层ID列表
+     */
+    void deleteFeaturesByLayerIds(@Param("layerIds") List<String> layerIds);
 
     /**
      * 按图层和范围查询GeoJSON。

@@ -91,7 +91,7 @@ public class ObjectStorageService {
                 String relative = directory.relativize(path).toString().replace('\\', '/');
                 uploadFile(normalizeObjectKey(objectPrefix) + "/" + relative, path);
             }
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             throw new IllegalStateException("上传目录失败: " + directory, e);
         }
     }
@@ -168,16 +168,25 @@ public class ObjectStorageService {
     }
 
     private String contentType(Path filePath) throws IOException {
-        String detected = Files.probeContentType(filePath);
-        if (detected != null) {
-            return detected;
-        }
         String fileName = filePath.getFileName().toString().toLowerCase();
         if (fileName.endsWith(".json")) {
             return "application/json";
         }
+        if (fileName.endsWith(".gltf")) {
+            return "model/gltf+json";
+        }
+        if (fileName.endsWith(".glb")) {
+            return "model/gltf-binary";
+        }
         if (fileName.endsWith(".b3dm")) {
             return "application/octet-stream";
+        }
+        if (fileName.endsWith(".i3dm") || fileName.endsWith(".pnts") || fileName.endsWith(".cmpt")) {
+            return "application/octet-stream";
+        }
+        String detected = Files.probeContentType(filePath);
+        if (detected != null) {
+            return detected;
         }
         return "application/octet-stream";
     }
