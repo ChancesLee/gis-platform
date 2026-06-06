@@ -1,12 +1,13 @@
 services:
   gis-api:
     image: gis-platform/gis-api:1.0.0
+    platform: linux/amd64
     container_name: gis-api
     restart: always
     ports:
       - "${GIS_API_PORT:-8080}:8080"
     volumes:
-      - ${GIS_WORK_ROOT:-/data/gis-platform/work}:${GIS_WORK_ROOT:-/work}
+      - ${GIS_WORK_ROOT:-/data/gis-platform/work}:/data/work
       - /var/run/docker.sock:/var/run/docker.sock
     environment:
       MYSQL_HOST: ${MYSQL_HOST}
@@ -19,7 +20,7 @@ services:
       POSTGIS_DB: ${POSTGIS_DB:-gisdb}
       POSTGIS_USER: ${POSTGIS_USER:-postgres}
       POSTGIS_PASSWORD: ${POSTGIS_PASSWORD:-123456}
-      GIS_WORK_ROOT: ${GIS_WORK_ROOT:-/work}
+      GIS_WORK_ROOT: /data/work
       GIS_WORKER_WORK_ROOT: /data/work
       GDAL_CONTAINER_NAME: gdal
       OSGB_CONVERTER_CONTAINER_NAME: osgb-converter
@@ -38,6 +39,7 @@ services:
 
   gdal-worker:
     image: gis-platform/gdal-mdb:1.0.0
+    platform: linux/amd64
     container_name: gdal
     restart: always
     volumes:
@@ -48,6 +50,7 @@ services:
 
   osgb-converter:
     image: winner1/3dtiles:1.0
+    platform: linux/amd64
     container_name: osgb-converter
     restart: always
     volumes:

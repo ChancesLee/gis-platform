@@ -31,6 +31,7 @@ deploy/
 │   └── osgb-converter_1.0.tar
 └── scripts/
     ├── check.sh
+    ├── deploy.sh
     ├── load-images.sh
     ├── start.sh
     └── stop.sh
@@ -42,13 +43,46 @@ deploy/
 /data/gis-platform/work
 ```
 
+`.env`不是仓库自带文件，需要部署时从`.env.example`复制出来：
+
+```bash
+cp .env.example .env
+```
+
 可在`.env`修改：
+
+```text
+GIS_WORK_ROOT=/data/gis-platform/work
+GIS_HEALTH_CHECK_URL=http://内网服务器IP:8080/actuator/health
+```
+
+`GIS_WORK_ROOT`表示内网服务器上的临时工作目录。容器运行时会把这个目录挂载进去，`gis-api`、`gdal-worker`、`osgb-converter`都能看到同一批临时文件。
+
+例如`.env`写：
 
 ```text
 GIS_WORK_ROOT=/data/gis-platform/work
 ```
 
-`GIS_WORK_ROOT`只挂载到`gis-api`、`gdal-worker`、`osgb-converter`。它只保存转换临时文件，不保存数据库数据，不保存MinIO数据。
+表示服务器真实目录是：
+
+```text
+/data/gis-platform/work
+```
+
+容器内使用路径是：
+
+```text
+/data/work
+```
+
+`GIS_WORK_ROOT`只保存上传后的临时文件、GDAL转换结果、OSGB转换中间结果。不保存数据库数据，不保存MinIO正式对象数据。数据库数据在外部MySQL/PostGIS/达梦里，文件对象在外部MinIO里。
+
+如果服务器没有这个目录，先创建：
+
+```bash
+mkdir -p /data/gis-platform/work
+```
 
 ## 前置条件
 
@@ -65,7 +99,7 @@ docker info
 docker compose version
 ```
 
-注意CPU架构。Mac本地多为ARM64，内网Linux常见为AMD64。离线镜像必须按内网服务器架构构建或拉取，不能直接混用不同架构镜像。
+注意CPU架构。本地Mac只作为调试环境，最终部署目标按内网Linux常见的`linux/amd64`处理。离线镜像必须是`linux/amd64`，不能直接把Mac ARM64本机构建出来的镜像拿到AMD64 Linux服务器运行。
 
 ## 外网准备
 
@@ -75,13 +109,28 @@ docker compose version
 mkdir -p deploy/images
 
 # 先按当前代码生成target/gis-platform-1.0.0.jar，再构建接口镜像
-docker build -t gis-platform/gis-api:1.0.0 .
+docker build --platform linux/amd64 -t gis-platform/gis-api:1.0.0 .
 docker save -o deploy/images/gis-api_1.0.0.tar gis-platform/gis-api:1.0.0
 
-docker build -f Dockerfile.gdal -t gis-platform/gdal-mdb:1.0.0 .
+docker build --platform linux/amd64 -f Dockerfile.gdal -t gis-platform/gdal-mdb:1.0.0 .
 docker save -o deploy/images/gdal-mdb_1.0.0.tar gis-platform/gdal-mdb:1.0.0
 
+docker pull --platform linux/amd64 winner1/3dtiles:1.0
 docker save -o deploy/images/osgb-converter_1.0.tar winner1/3dtiles:1.0
+```
+
+导出前确认镜像架构：
+
+```bash
+docker image inspect gis-platform/gis-api:1.0.0 --format '{{.Os}}/{{.Architecture}}'
+docker image inspect gis-platform/gdal-mdb:1.0.0 --format '{{.Os}}/{{.Architecture}}'
+docker image inspect winner1/3dtiles:1.0 --format '{{.Os}}/{{.Architecture}}'
+```
+
+三条都必须输出：
+
+```text
+linux/amd64
 ```
 
 打包`deploy`目录并传到内网服务器。不要只传`images`目录，`docker-compose.offline.yml`、`db`、`scripts`也必须一起传。
@@ -110,21 +159,28 @@ MINIO_SECRET_KEY=强密码
 MINIO_AUTO_CREATE_BUCKET=false
 ```
 
-加载镜像：
+一键部署：
+
+```bash
+sh scripts/deploy.sh
+```
+
+`scripts/deploy.sh`会按顺序执行：
+
+```text
+1. 检查 .env 必填项，禁止继续使用示例占位值
+2. 加载离线镜像
+3. 校验镜像必须是 linux/amd64
+4. 创建 GIS_WORK_ROOT 临时工作目录
+5. 启动 gis-api、gdal-worker、osgb-converter
+6. 执行健康检查
+```
+
+也可以分步执行：
 
 ```bash
 sh scripts/load-images.sh
-```
-
-启动服务：
-
-```bash
 sh scripts/start.sh
-```
-
-检查服务：
-
-```bash
 sh scripts/check.sh
 ```
 
@@ -257,7 +313,7 @@ raw/3dtiles/{datasetId}/source.zip
 ```bash
 docker exec gis-api docker ps
 docker exec gdal ogrinfo --version
-docker exec osgb-converter /bin/bash -lc 'cd /3dtiles && ./target/release/_3dtile --help'
+docker exec osgb-converter /bin/bash -lc 'cd /3dtiles && export LD_LIBRARY_PATH=./lib && ./target/release/_3dtile --help'
 ```
 
 确认`gis-api`已挂载：
