@@ -27,6 +27,7 @@ services:
       GIS_WORKER_WORK_ROOT: /data/work
       GDAL_CONTAINER_NAME: gdal
       OSGB_CONVERTER_CONTAINER_NAME: osgb-converter
+      DOCKER_API_VERSION:
       MINIO_ENDPOINT: http://minio:9000
       MINIO_ACCESS_KEY: minioadmin
       MINIO_SECRET_KEY: minioadmin

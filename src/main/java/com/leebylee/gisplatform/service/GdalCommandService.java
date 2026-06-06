@@ -12,12 +12,17 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * GDAL容器命令服务。
  */
 @Service
 public class GdalCommandService {
+
+    private static final Pattern DOCKER_MAX_API_VERSION_PATTERN =
+            Pattern.compile("Maximum supported API version is ([0-9.]+)");
 
     private final GisProperties gisProperties;
     private final ObjectMapper objectMapper;
@@ -104,8 +109,21 @@ public class GdalCommandService {
     }
 
     private CommandResult run(List<String> command) {
+        CommandResult result = run(command, gisProperties.dockerApiVersion());
+        String maxApiVersion = parseDockerMaxApiVersion(result.output());
+        if (result.exitCode() != 0 && maxApiVersion != null) {
+            return run(command, maxApiVersion);
+        }
+        return result;
+    }
+
+    private CommandResult run(List<String> command, String dockerApiVersion) {
         try {
-            Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+            ProcessBuilder processBuilder = new ProcessBuilder(command).redirectErrorStream(true);
+            if (dockerApiVersion != null && !dockerApiVersion.isBlank()) {
+                processBuilder.environment().put("DOCKER_API_VERSION", dockerApiVersion);
+            }
+            Process process = processBuilder.start();
             boolean finished = process.waitFor(gisProperties.commandTimeoutSeconds(), TimeUnit.SECONDS);
             String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
             if (!finished) {
@@ -119,6 +137,11 @@ public class GdalCommandService {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("执行命令被中断: " + String.join(" ", command), e);
         }
+    }
+
+    private String parseDockerMaxApiVersion(String output) {
+        Matcher matcher = DOCKER_MAX_API_VERSION_PATTERN.matcher(output);
+        return matcher.find() ? matcher.group(1) : null;
     }
 
     private List<String> parseLayerNames(String json) {

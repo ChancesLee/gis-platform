@@ -14,6 +14,7 @@ import java.nio.file.Path;
  * @param gdalContainerName GDAL容器名称
  * @param osgbConverterContainerName OSGB转换容器名称
  * @param commandTimeoutSeconds 外部命令超时时间，单位秒
+ * @param dockerApiVersion Docker客户端访问宿主机Docker守护进程的API版本
  * @param minioEndpoint MinIO访问地址
  * @param minioAccessKey MinIO访问账号
  * @param minioSecretKey MinIO访问密码
@@ -30,6 +31,7 @@ public record GisProperties(
         String gdalContainerName,
         String osgbConverterContainerName,
         long commandTimeoutSeconds,
+        String dockerApiVersion,
         String minioEndpoint,
         String minioAccessKey,
         String minioSecretKey,

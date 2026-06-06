@@ -44,6 +44,7 @@ gis:
   gdal-container-name: ${GDAL_CONTAINER_NAME:gdal}
   osgb-converter-container-name: ${OSGB_CONVERTER_CONTAINER_NAME:osgb-converter}
   command-timeout-seconds: ${GIS_COMMAND_TIMEOUT_SECONDS:1800}
+  docker-api-version: ${DOCKER_API_VERSION:}
   minio-endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
   minio-access-key: ${MINIO_ACCESS_KEY:minioadmin}
   minio-secret-key: ${MINIO_SECRET_KEY:minioadmin}
