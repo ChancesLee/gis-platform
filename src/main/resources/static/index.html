@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>GIS 数据导入控制台</title>
+    <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main class="app-shell">
+    <section class="hero">
+        <div class="hero-copy">
+            <p class="eyebrow">GIS DATA OPS</p>
+            <h1>二维矢量与三维瓦片导入</h1>
+            <p class="hero-subtitle">上传、解析、转换、发布结果统一回显。二维自动生成图层，三维自动生成 API 代理 tileset 地址。</p>
+        </div>
+        <div class="hero-metrics" aria-label="系统指标">
+            <div class="metric">
+                <span>Vector</span>
+                <strong id="layerCount">--</strong>
+                <small>published layers</small>
+            </div>
+            <div class="metric">
+                <span>3D</span>
+                <strong id="datasetCount">--</strong>
+                <small>datasets</small>
+            </div>
+            <div class="metric live">
+                <span>API</span>
+                <strong>8080</strong>
+                <small>proxy ready</small>
+            </div>
+        </div>
+    </section>
+
+    <section class="workspace">
+        <article class="upload-card vector-card">
+            <div class="card-top">
+                <div>
+                    <p class="eyebrow">2D VECTOR</p>
+                    <h2>二维数据上传</h2>
+                    <p>支持 .mdb 和包含多个 .mdb 的 zip。</p>
+                </div>
+                <span class="format-chip">MDB / ZIP</span>
+            </div>
+
+            <div class="mode-switch" role="tablist" aria-label="二维上传模式">
+                <button class="mode active" data-scope="vector" data-mode="single">单文件</button>
+                <button class="mode" data-scope="vector" data-mode="batch">批量</button>
+            </div>
+
+            <label class="dropzone active" id="vectorSingleDrop" for="vectorFile">
+                <input id="vectorFile" type="file" accept=".mdb,.zip">
+                <span class="drop-icon">2D</span>
+                <strong>拖入或选择二维文件</strong>
+                <small id="vectorFileName">未选择文件</small>
+            </label>
+
+            <label class="dropzone" id="vectorBatchDrop" for="vectorFiles">
+                <input id="vectorFiles" type="file" accept=".mdb,.zip" multiple>
+                <span class="drop-icon">2D+</span>
+                <strong>拖入或选择多个二维文件</strong>
+                <small id="vectorFilesName">未选择文件</small>
+            </label>
+
+            <button id="vectorUpload" class="action-button">开始导入</button>
+
+            <div class="pipeline">
+                <div class="pipe-step" id="vectorStepUpload">
+                    <b>01</b><span>上传</span>
+                </div>
+                <div class="pipe-step" id="vectorStepParse">
+                    <b>02</b><span>解析入库</span>
+                </div>
+                <div class="pipe-step" id="vectorStepDone">
+                    <b>03</b><span>结果</span>
+                </div>
+            </div>
+
+            <div class="progress-panel">
+                <div class="progress-row">
+                    <span>上传进度</span>
+                    <b id="vectorUploadPercent">0%</b>
+                    <i><em id="vectorUploadBar"></em></i>
+                </div>
+                <div class="progress-row">
+                    <span>解析进度</span>
+                    <b id="vectorParsePercent">0%</b>
+                    <i><em id="vectorParseBar"></em></i>
+                </div>
+            </div>
+
+            <div id="vectorLog" class="status-log">等待二维文件。</div>
+            <div id="vectorResults" class="result-list"></div>
+        </article>
+
+        <article class="upload-card dataset-card">
+            <div class="card-top">
+                <div>
+                    <p class="eyebrow">3D DATASET</p>
+                    <h2>三维数据上传</h2>
+                    <p>zip 内有 tileset.json 按 3D Tiles 发布；有 .osgb 按 OSGB 转换。</p>
+                </div>
+                <span class="format-chip">3D Tiles / OSGB</span>
+            </div>
+
+            <div class="mode-switch" role="tablist" aria-label="三维上传模式">
+                <button class="mode active" data-scope="dataset" data-mode="single">单文件</button>
+                <button class="mode" data-scope="dataset" data-mode="batch">批量</button>
+            </div>
+
+            <label class="dropzone active" id="datasetSingleDrop" for="datasetFile">
+                <input id="datasetFile" type="file" accept=".zip">
+                <span class="drop-icon">3D</span>
+                <strong>拖入或选择三维 zip</strong>
+                <small id="datasetFileName">未选择文件</small>
+            </label>
+
+            <label class="dropzone" id="datasetBatchDrop" for="datasetFiles">
+                <input id="datasetFiles" type="file" accept=".zip" multiple>
+                <span class="drop-icon">3D+</span>
+                <strong>拖入或选择多个三维 zip</strong>
+                <small id="datasetFilesName">未选择文件</small>
+            </label>
+
+            <button id="datasetUpload" class="action-button">开始发布</button>
+
+            <div class="pipeline">
+                <div class="pipe-step" id="datasetStepUpload">
+                    <b>01</b><span>上传</span>
+                </div>
+                <div class="pipe-step" id="datasetStepParse">
+                    <b>02</b><span>转换发布</span>
+                </div>
+                <div class="pipe-step" id="datasetStepDone">
+                    <b>03</b><span>结果</span>
+                </div>
+            </div>
+
+            <div class="progress-panel">
+                <div class="progress-row">
+                    <span>上传进度</span>
+                    <b id="datasetUploadPercent">0%</b>
+                    <i><em id="datasetUploadBar"></em></i>
+                </div>
+                <div class="progress-row">
+                    <span>处理进度</span>
+                    <b id="datasetParsePercent">0%</b>
+                    <i><em id="datasetParseBar"></em></i>
+                </div>
+            </div>
+
+            <div id="datasetLog" class="status-log">等待三维 zip。</div>
+            <div id="datasetResults" class="result-list"></div>
+        </article>
+    </section>
+
+    <section class="inventory">
+        <article class="inventory-panel">
+            <div class="inventory-head">
+                <div>
+                    <p class="eyebrow">LAYER CATALOG</p>
+                    <h2>二维图层</h2>
+                </div>
+                <button id="refreshLayers" class="ghost-button">刷新</button>
+            </div>
+            <div id="layerList" class="table-list"></div>
+        </article>
+
+        <article class="inventory-panel">
+            <div class="inventory-head">
+                <div>
+                    <p class="eyebrow">3D CATALOG</p>
+                    <h2>三维数据集</h2>
+                </div>
+                <button id="refreshDatasets" class="ghost-button">刷新</button>
+            </div>
+            <div id="datasetList" class="table-list"></div>
+        </article>
+    </section>
+</main>
+
+<script src="/app.js"></script>
+</body>
+</html>

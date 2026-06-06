@@ -1,0 +1,11 @@
+FROM ghcr.io/osgeo/gdal:ubuntu-full-latest
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        mdbtools \
+        odbc-mdbtools \
+        unixodbc \
+    && printf '\n[MDB Tools]\nDescription=MDBTools Driver\nDriver=libmdbodbc.so\nSetup=libmdbodbc.so\nFileUsage=1\nUsageCount=1\n' >> /etc/odbcinst.ini \
+    && printf '\n[Microsoft Access Driver (*.mdb)]\nDescription=MDBTools Driver\nDriver=libmdbodbc.so\nSetup=libmdbodbc.so\nFileUsage=1\nUsageCount=1\n' >> /etc/odbcinst.ini \
+    && printf '\n[Microsoft Access Driver (*.mdb, *.accdb)]\nDescription=MDBTools Driver\nDriver=libmdbodbc.so\nSetup=libmdbodbc.so\nFileUsage=1\nUsageCount=1\n' >> /etc/odbcinst.ini \
+    && rm -rf /var/lib/apt/lists/*
