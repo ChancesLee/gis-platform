@@ -325,7 +325,9 @@ public class Dataset3dService {
 
     private void copyDirectory(Path sourceDir, Path targetDir) throws IOException {
         try (var stream = Files.walk(sourceDir)) {
-            for (Path source : stream.toList()) {
+            var iterator = stream.iterator();
+            while (iterator.hasNext()) {
+                Path source = iterator.next();
                 Path target = targetDir.resolve(sourceDir.relativize(source).toString()).normalize();
                 if (!target.startsWith(targetDir)) {
                     throw new IllegalStateException("非法目录路径: " + source);

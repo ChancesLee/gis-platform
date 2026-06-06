@@ -41,11 +41,30 @@ public class ResumableUploadService {
     private static final String STATUS_UPLOADING = "UPLOADING";
     private static final String STATUS_COMPLETED = "COMPLETED";
 
+    /**
+     * GIS配置。
+     */
     private final GisProperties gisProperties;
+
+    /**
+     * 二维导入服务。
+     */
     private final VectorImportService vectorImportService;
+
+    /**
+     * 三维数据集服务。
+     */
     private final Dataset3dService dataset3dService;
+
+    /**
+     * JSON解析器。
+     */
     private final ObjectMapper objectMapper;
-    private final ConcurrentMap<String, Object> sessionLocks = new ConcurrentHashMap<>();
+
+    /**
+     * 上传会话完成锁。
+     */
+    private final ConcurrentMap<String, SessionLock> sessionLocks = new ConcurrentHashMap<>();
 
     /**
      * 创建断点续传服务。
@@ -131,24 +150,56 @@ public class ResumableUploadService {
      * @return 业务处理结果
      */
     public Object complete(String sessionId) {
-        Object lock = sessionLocks.computeIfAbsent(sessionId, key -> new Object());
+        SessionLock lock = acquireSessionLock(sessionId);
         synchronized (lock) {
-            Properties properties = loadProperties(sessionId);
-            if (STATUS_COMPLETED.equals(properties.getProperty("status"))) {
-                return readResult(properties);
+            try {
+                Properties properties = loadProperties(sessionId);
+                if (STATUS_COMPLETED.equals(properties.getProperty("status"))) {
+                    return readResult(properties);
+                }
+                List<Integer> uploadedChunks = uploadedChunks(sessionId);
+                int totalChunks = Integer.parseInt(properties.getProperty("totalChunks"));
+                if (uploadedChunks.size() != totalChunks) {
+                    throw new IllegalStateException("分片未上传完成: " + uploadedChunks.size() + "/" + totalChunks);
+                }
+                Path completedFile = assembleFile(sessionId, properties, uploadedChunks);
+                Object result = process(properties.getProperty("scope"), completedFile, properties.getProperty("fileName"));
+                properties.setProperty("status", STATUS_COMPLETED);
+                properties.setProperty("result", writeResult(result));
+                saveProperties(sessionDir(sessionId), properties);
+                return result;
+            } finally {
+                releaseSessionLock(sessionId, lock);
             }
-            List<Integer> uploadedChunks = uploadedChunks(sessionId);
-            int totalChunks = Integer.parseInt(properties.getProperty("totalChunks"));
-            if (uploadedChunks.size() != totalChunks) {
-                throw new IllegalStateException("分片未上传完成: " + uploadedChunks.size() + "/" + totalChunks);
+        }
+    }
+
+    /**
+     * 获取上传会话锁并增加引用计数。
+     *
+     * @param sessionId 上传会话ID
+     * @return 上传会话锁
+     */
+    private SessionLock acquireSessionLock(String sessionId) {
+        synchronized (sessionLocks) {
+            SessionLock lock = sessionLocks.computeIfAbsent(sessionId, key -> new SessionLock());
+            lock.references++;
+            return lock;
+        }
+    }
+
+    /**
+     * 释放上传会话锁并在无引用时移除。
+     *
+     * @param sessionId 上传会话ID
+     * @param lock 上传会话锁
+     */
+    private void releaseSessionLock(String sessionId, SessionLock lock) {
+        synchronized (sessionLocks) {
+            lock.references--;
+            if (lock.references == 0) {
+                sessionLocks.remove(sessionId, lock);
             }
-            Path completedFile = assembleFile(sessionId, properties, uploadedChunks);
-            Object result = process(properties.getProperty("scope"), completedFile, properties.getProperty("fileName"));
-            properties.setProperty("status", STATUS_COMPLETED);
-            properties.setProperty("result", writeResult(result));
-            saveProperties(sessionDir(sessionId), properties);
-            sessionLocks.remove(sessionId);
-            return result;
         }
     }
 
@@ -299,5 +350,16 @@ public class ResumableUploadService {
 
     private String safeFileName(String input) {
         return input.replaceAll("[^a-zA-Z0-9._-]", "_");
+    }
+
+    /**
+     * 上传会话锁。
+     */
+    private static class SessionLock {
+
+        /**
+         * 当前引用计数。
+         */
+        private int references;
     }
 }

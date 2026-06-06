@@ -19,9 +19,11 @@
 - Java 17
 - Spring Boot 3.3.6
 - Spring Web
-- Spring JDBC
 - Spring Validation
 - Spring Actuator
+- MyBatis-Plus
+- dynamic-datasource
+- MySQL，元数据主库
 - PostgreSQL JDBC
 - PostGIS 15-3.3，本地阶段空间数据库
 - GDAL自定义容器：`gis-platform/gdal-mdb:1.0.0`，基于官方GDAL镜像补充MDB Tools ODBC驱动
@@ -44,6 +46,10 @@ postgis
   本地空间数据库
   临时代替达梦
 
+mysql
+  元数据数据库
+  保存导入任务、二维图层、三维数据集
+
 minio
   对象存储服务
   容器名：minio
@@ -64,36 +70,36 @@ osgb-converter
 /Users/leebylee/Idea Projects/gis-platform
 ```
 
-共享数据目录：
+本地临时工作目录：
 
 ```text
-/Users/leebylee/Docker/gis-platform
+/Users/leebylee/Docker/gis-platform/work
 ```
 
-该目录生产语义是本机临时工作区，不是持久文件服务器。持久文件层是 MinIO。
+该目录生产语义是本机临时工作区，不是持久文件服务器。持久文件层是 MinIO，元数据持久层是 MySQL，二维空间要素当前持久层是 PostGIS。
 
-共享目录结构：
+临时工作目录结构：
 
 ```text
-/Users/leebylee/Docker/gis-platform/
+/Users/leebylee/Docker/gis-platform/work/
 ├── raw/
 │   ├── vector/
+│   ├── vector-archives/
+│   ├── osgb/
 │   └── 3dtiles/
 ├── processed/
 │   └── vector/
 ├── public/
 │   └── 3dtiles/
-├── postgis/
-│   └── data/
-└── logs/
+└── uploads/
 ```
 
 容器内路径：
 
 ```text
-gdal:/data
-postgis:/var/lib/postgresql/data
-minio:/data
+gis-api:/work
+gdal:/data/work
+osgb-converter:/data/work
 ```
 
 ## 容器状态约定
@@ -102,6 +108,7 @@ minio:/data
 
 ```text
 gdal
+mysql
 postgis
 minio
 osgb-converter
@@ -112,6 +119,9 @@ osgb-converter
 ```text
 gdal:
   /Users/leebylee/Docker/gis-platform -> /data
+
+gis-api:
+  /Users/leebylee/Docker/gis-platform/work -> /work
 
 postgis:
   /Users/leebylee/Docker/gis-platform/postgis/data -> /var/lib/postgresql/data
@@ -145,12 +155,12 @@ minio:
 GDAL 调用方式：
 
 ```text
-docker exec gdal ogrinfo -json PGeo:/data/raw/vector/{taskId}/source.mdb
+docker exec gdal ogrinfo -json PGeo:/data/work/raw/vector/{taskId}/source.mdb
 
 docker exec gdal ogr2ogr \
   -f GeoJSONSeq \
-  /data/processed/vector/{taskId}/{layer}.geojsonl \
-  PGeo:/data/raw/vector/{taskId}/source.mdb \
+  /data/work/processed/vector/{taskId}/{layer}.geojsonl \
+  PGeo:/data/work/raw/vector/{taskId}/source.mdb \
   {layer} \
   -t_srs EPSG:4326
 ```
@@ -185,7 +195,7 @@ docker exec gdal ogr2ogr \
 OSGB转换命令：
 
 ```text
-docker exec osgb-converter /bin/bash -lc 'cd /3dtiles && export LD_LIBRARY_PATH=./lib && ./target/release/_3dtile --format osgb --input /data/raw/osgb/{datasetId} --output /data/public/3dtiles/{datasetId}'
+docker exec osgb-converter /bin/bash -lc 'cd /3dtiles && export LD_LIBRARY_PATH=./lib && ./target/release/_3dtile --format osgb --input /data/work/raw/osgb/{datasetId} --output /data/work/public/3dtiles/{datasetId}'
 ```
 
 访问地址：
@@ -254,12 +264,25 @@ GET /actuator/health
 
 ## 数据库
 
-本地阶段使用 PostGIS。
+当前使用动态数据源：
+
+```text
+master:
+  MySQL
+  gis_import_task
+  gis_layer
+  gis_3d_dataset
+
+spatial:
+  PostgreSQL/PostGIS，后续可切达梦
+  gis_feature
+```
 
 初始化脚本：
 
 ```text
-src/main/resources/schema.sql
+src/main/resources/db/mysql-schema.sql
+src/main/resources/db/postgis-spatial-schema.sql
 ```
 
 核心表：
@@ -283,12 +306,20 @@ gis_feature.geom geometry(Geometry, 4326)
 idx_gis_feature_geom GIST(geom)
 ```
 
+## 性能与可用性
+
+- 二维要素入库按`GeoJSONSeq`流式读取，批量写入`gis_feature`，当前每批500条。
+- 三维目录上传MinIO时流式遍历，不一次性加载全目录文件列表。
+- OSGB本机目录复制使用流式遍历，降低大目录导入内存峰值。
+- 断点续传`complete`在成功、失败或重复完成后释放会话锁，避免锁对象堆积。
+- `gis_feature`已有`layer_id`普通索引和`geom` GIST空间索引，bbox查询走空间索引。
+
 ## 达梦切换说明
 
-当前空间仓储：
+当前空间Mapper：
 
 ```text
-src/main/java/com/leebylee/gisplatform/service/PostgisSpatialRepository.java
+src/main/resources/mapper/SpatialFeatureMapper.xml
 ```
 
 后期切达梦时新增：
@@ -347,10 +378,9 @@ deploy/README.md
 gis-platform/gis-api:1.0.0
 gis-platform/gdal-mdb:1.0.0
 winner1/3dtiles:1.0
-mysql:8.4
-postgis/postgis:15-3.3
-minio/minio:latest
 ```
+
+离线部署默认使用外部 MySQL、PostGIS/达梦、MinIO，不随包导出这些外部服务镜像。
 
 注意：
 
@@ -385,13 +415,13 @@ docker exec gdal sh -lc 'ogrinfo --formats | grep -i PGeo'
 把文件放入：
 
 ```text
-/Users/leebylee/Docker/gis-platform/raw/vector/demo.mdb
+/Users/leebylee/Docker/gis-platform/work/raw/vector/demo.mdb
 ```
 
 执行：
 
 ```text
-docker exec gdal ogrinfo PGeo:/data/raw/vector/demo.mdb
+docker exec gdal ogrinfo PGeo:/data/work/raw/vector/demo.mdb
 ```
 
 ### 本地验证 PostGIS
@@ -407,5 +437,5 @@ docker exec postgis pg_isready -U postgres -d gisdb
 - OSGB 自动转换依赖 `winner1/3dtiles:1.0`，真实数据可能因坐标信息、根节点结构或数据量失败。
 - 当前 `gis-api` 调用 `docker exec gdal`，适合本地 MVP；生产建议改为任务队列或 HTTP worker。
 - 当前 MinIO 已作为持久文件层，本机共享目录只作转换临时工作区。
-- 当前数据库是 PostGIS，达梦需新增仓储实现。
-- 大数据量导入当前逐条插入，后续需批量写入优化。
+- 当前空间库是 PostGIS，达梦需替换空间数据源和空间SQL。
+- 大数据量导入已有批量写入和流式目录遍历，后续瓶颈主要在GDAL转换、MinIO吞吐、数据库批量写入批次和索引维护成本。

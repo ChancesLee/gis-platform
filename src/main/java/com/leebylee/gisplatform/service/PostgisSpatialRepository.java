@@ -24,7 +24,7 @@ import java.util.UUID;
 @Repository
 public class PostgisSpatialRepository {
 
-    private static final int FEATURE_BATCH_SIZE = 200;
+    private static final int FEATURE_BATCH_SIZE = 500;
 
     private final MetadataMapper metadataMapper;
     private final SpatialFeatureMapper spatialFeatureMapper;

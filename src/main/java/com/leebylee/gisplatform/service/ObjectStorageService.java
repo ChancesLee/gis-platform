@@ -87,7 +87,9 @@ public class ObjectStorageService {
      */
     public void uploadDirectory(String objectPrefix, Path directory) {
         try (var stream = Files.walk(directory)) {
-            for (Path path : stream.filter(Files::isRegularFile).toList()) {
+            var iterator = stream.filter(Files::isRegularFile).iterator();
+            while (iterator.hasNext()) {
+                Path path = iterator.next();
                 String relative = directory.relativize(path).toString().replace('\\', '/');
                 uploadFile(normalizeObjectKey(objectPrefix) + "/" + relative, path);
             }

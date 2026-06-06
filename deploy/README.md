@@ -78,6 +78,12 @@ GIS_WORK_ROOT=/data/gis-platform/work
 
 `GIS_WORK_ROOT`只保存上传后的临时文件、GDAL转换结果、OSGB转换中间结果。不保存数据库数据，不保存MinIO正式对象数据。数据库数据在外部MySQL/PostGIS/达梦里，文件对象在外部MinIO里。
 
+性能与资源注意：
+
+- 二维要素导入采用流式读取和批量入库，空间查询依赖`gis_feature.layer_id`索引和`geom` GIST索引。
+- 三维结果和OSGB原始目录上传MinIO时流式遍历目录，避免大目录一次性加载文件清单。
+- `GIS_WORK_ROOT`仍会承载上传包、解压文件和转换输出，磁盘容量需要按最大并发导入量预留。
+
 如果服务器没有这个目录，先创建：
 
 ```bash
