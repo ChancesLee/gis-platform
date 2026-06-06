@@ -1,4 +1,0 @@
--- 达梦空间库切换说明：
--- 1. application.yml 中 spring.datasource.dynamic.datasource.spatial 切换为达梦连接。
--- 2. SpatialFeatureMapper.xml 中 PostGIS 空间函数需替换为达梦空间函数。
--- 3. gis_feature 表的 geom 类型、空间索引语法需按达梦版本调整。
