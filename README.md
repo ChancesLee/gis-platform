@@ -82,13 +82,44 @@ src/main/resources/mapper/SpatialFeatureMapper.xml:
 
 ## 常用接口
 
-简易前端：
+一体化前端：
 
 ```text
 http://localhost:8080/
 ```
 
 页面支持二维/三维分区上传、单文件上传、批量上传、上传进度、处理等待进度和结果链接展示。
+
+前端源码已拆到：
+
+```text
+frontend
+```
+
+前后端分离开发：
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+默认访问：
+
+```text
+http://localhost:5173
+```
+
+Vite 会把`/api`和`/actuator`代理到`http://localhost:8080`。
+
+一体化部署构建：
+
+```bash
+cd frontend
+npm run build
+```
+
+构建产物输出到`src/main/resources/static`，继续由Spring Boot静态资源发布。构建配置不清空`static`目录，保留离线`vendor`资源。
 
 上传MDB或包含MDB的zip：
 
